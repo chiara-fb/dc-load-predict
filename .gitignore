@@ -1,5 +1,7 @@
 data/
-outputs/
+output/
+runs/
+.claude/
 
 venv/
 .venv/

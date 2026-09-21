@@ -1,53 +1,50 @@
 import torch
 import torch.nn as nn
-from model.EncoderDecoder import Decoder
+from src.model.encoder_decoder import Encoder
 
-# EmbedEncoder
-class EmbedEncoder(nn.Module):
+# EmbedDecoder
+class EmbedDecoder(nn.Module):
     def __init__(
-        self,
-        rnn_layers,
-        input_feature_len,
-        sequence_len,
-        hidden_size,
-        enc_size,
-        emb_size,
+        self, num_regressors, num_classes, hidden_size, rnn_layers, enc_size, emb_size
     ):
         super().__init__()
-        self.sequence_len = sequence_len
+        self.num_regressors = num_regressors
+        self.num_classes = num_classes
         self.hidden_size = hidden_size
-        self.input_feature_len = input_feature_len
-        self.rnn_layers = rnn_layers
+        # self.static_feat_len = static_feat_len
         self.enc_size = enc_size
-        self.emb_size = emb_size
+        # self.dropout = dropout
+        self.rnn_layers = rnn_layers
 
         self.rnn_layer = nn.GRU(
             num_layers=rnn_layers,
-            input_size=input_feature_len,
+            input_size=num_regressors + num_classes,
             hidden_size=hidden_size,
             batch_first=True,
-            # dropout=rnn_dropout,
+            # dropout=dropout,
             dtype=torch.float64,
         )
         self.emb_layer = nn.Linear(enc_size, emb_size, bias=False, dtype=torch.float64)
-        nn.init.constant_(self.emb_layer.weight, 0)
-        print("EmbedEncoder initialized")
-
-    def forward(self, input_seq, static):
-        h0 = torch.zeros(
-            self.rnn_layers, input_seq.size(0), self.hidden_size, dtype=torch.float64
+        self.relu = nn.ReLU()
+        self.out_layer = nn.Linear(
+            hidden_size + emb_size, num_classes, bias=False, dtype=torch.float64
         )
-        h0 = h0.to(input_seq.device)
-        gru_out, hidden = self.rnn_layer(input_seq, h0)
+        nn.init.constant_(self.emb_layer.weight, 0)
+        print("EmbedDecoder initialized")
+
+    def forward(self, y, prev_hidden, static):
+        # decoder uses future regressors and hidden states
+        output, hidden = self.rnn_layer(y, prev_hidden)
         # from one-hot encoded power plants, generate embeddings
         emb = self.emb_layer(static)
-        hidden = torch.cat((hidden, emb.expand(hidden.shape[0], *emb.shape)), axis=-1)
-        return gru_out, hidden
+        output = torch.cat((output, emb.unsqueeze(1)), axis=-1)
+        output = self.out_layer(output)
+
+        return output, hidden
 
 
-# putting the two blocks together
-class EmbedEncoderDecoder(nn.Module):
-    """For this EncoderDecoder, the embeddings are added after the Encoder step"""
+class EncoderEmbedDecoder(nn.Module):
+    """For this EncoderDecoder, the embeddings are added after the Decoder step"""
 
     def __init__(self, cfg):
         super().__init__()
@@ -59,33 +56,32 @@ class EmbedEncoderDecoder(nn.Module):
         for key, val in vars(self.cfg).items():
             setattr(self, key, val)
 
-        self.encoder = EmbedEncoder(
+        self.encoder = Encoder(
             rnn_layers=self.rnn_layers,
             input_feature_len=self.num_regressors + self.num_classes,
             sequence_len=self.in_seq_len,
             hidden_size=self.hidden_size,
-            emb_size=self.emb_size,
-            enc_size=self.enc_size,
             # rnn_dropout=self.enc_dropout,
         )
 
-        self.decoder_cell = Decoder(
+        self.decoder_cell = EmbedDecoder(
             num_regressors=self.num_regressors,
             # out_feat_len=self.num_classes,
-            hidden_size=self.hidden_size + self.emb_size,
+            hidden_size=self.hidden_size,
             # dropout=cfg.dec_dropout,
             rnn_layers=self.rnn_layers,
+            enc_size=self.enc_size,
             num_classes=self.num_classes,
-            enc_size=0, # no encodings in the decoder
+            emb_size=self.emb_size,
         )
 
     def forward(self, x):
         enc_inp, dec_inp, static = x
-        enc_output, enc_hidden = self.encoder(enc_inp, static)
-        # hidden state dim: rnn_layers x batchsize x (hidden size+emb size)
+        enc_output, enc_hidden = self.encoder(enc_inp)
+        # hidden state dim: rnn_layers x batchsize x hidden size
         prev_hidden = enc_hidden
         # uncomment to null the encoder hidden state for testing
-        # prev_hidden = torch.zeros(self.rnn_layers, enc_input.size(0), self.hidden_size + self.emb_size).float()
+        # prev_hidden = torch.zeros(self.rnn_layers, enc_input.size(0), self.hidden_size).float()
 
         # y_prev = enc_inp[:, -1:, :self.out_feat_len]
         y_prev = enc_inp[:, -1:, : self.num_classes]
@@ -100,10 +96,12 @@ class EmbedEncoderDecoder(nn.Module):
         # autoregressive prediction loop of decoder
         for i in range(self.out_seq_len):
             step_decoder_input = torch.cat((y_prev, dec_inp[:, [i]]), axis=2)
-            rnn_output, prev_hidden = self.decoder_cell(step_decoder_input, prev_hidden, static=None)
+            rnn_output, prev_hidden = self.decoder_cell(
+                step_decoder_input, prev_hidden, static
+            )
             y_prev = rnn_output
             dec_output[:, i] = rnn_output.squeeze(1)
-        
+            
         output = nn.Sigmoid()(dec_output)
         return output
 

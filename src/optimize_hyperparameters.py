@@ -1,7 +1,5 @@
 """Optuna-based hyperparameter optimization for the encoder/embed-decoder
 data-centre load forecasting model.
-
-Converted from predicting-data-centre-consumption.ipynb.
 """
 
 from __future__ import annotations
@@ -17,52 +15,29 @@ import pandas as pd
 import torch
 from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
 
-from model.EncoderEmbedDecoder import EncoderEmbedDecoder
-from process_dataframe import TensorDataset, train_val_test_split
-from training.train import Trainer
+from model.encoder_embed_decoder import EncoderEmbedDecoder
+from utils.data_utils import TensorDataset, load_config, train_val_test_split
+from train import Trainer
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
 
 DEFAULT_DATA = Path("data/ukpn-data-centre-demand-profiles.parquet")
+DEFAULT_CONFIG = Path("data/config.yaml")
 DEFAULT_OUTPUT = Path("output/hyperparameter_search")
 DEMAND_CUTOFF = pd.Timestamp("2026-05-01 00:00:00")
 
-BASE_CONFIG = {
-    "batch_size": 64,
-    "colors": [
-        "#C00000", "#FFCC00", "#006400", "#990099", "#33CCFF",
-        "#999999", "#FF99FF", "#663300", "#000000", "#0000FF",
-    ],
-    "in_seq_len": 168,
-    "criterion": "L1Loss",
-    "dec_dropout": 0.0,
-    "early_stop_steps": 1,
-    "emb_size": 50,
-    "enc_size": len(range(1, 97)),
-    "enc_dropout": 0.0,
-    "gamma": 0.1,
-    "hidden_size": 1024,
-    "learning_rate": 0.01,
-    "lr_step_size": 1000,
-    "min_learning_rate": 0.0001,
-    "num_units": len(range(1, 97)),
-    "num_regressors": 6,
-    "num_classes": 1,
-    "optimizer": "Adam",
-    "out_seq_len": 24,
-    "rnn_layers": 2,
-    "shuffle": True,
-    "train_split": 0.7,
-    "units": range(1, 97),
-    "val_split": 0.2,
-    "val_steps": 2,
-}
-
 
 def parse_args() -> argparse.Namespace:
+    """Parse command-line arguments controlling the data source, output
+    location, and the Optuna study's stopping conditions.
+
+    Returns:
+        args: parsed arguments namespace
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-file", type=Path, default=DEFAULT_DATA)
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--epochs", type=int, default=3)
     parser.add_argument("--seed", type=int, default=42)
@@ -78,18 +53,33 @@ def parse_args() -> argparse.Namespace:
 
 
 def build_config(args: argparse.Namespace) -> SimpleNamespace:
-    config = dict(BASE_CONFIG)
-    config.update(
-        data_file=str(args.data_file),
-        epochs=args.epochs,
-        seed=args.seed,
-    )
-    return SimpleNamespace(**config)
+    """Merge the fixed model/training defaults loaded from the YAML config
+    with the run-specific values supplied on the command line.
+    Parameters:
+        args: parsed CLI arguments, as returned by parse_args()
+    Returns:
+        cfg: SimpleNamespace configuration shared by the model, the
+            Trainer, and the Optuna objective
+    """
+    cfg = load_config(args.config)
+    cfg.data_file = str(args.data_file)
+    cfg.epochs = args.epochs
+    cfg.seed = args.seed
+    return cfg
 
 
 def load_datasets(
     cfg: SimpleNamespace, device: torch.device
 ) -> tuple[TensorDataset, TensorDataset]:
+    """Load the raw parquet file, pivot it into a per-unit demand table, and
+    split it into train/validation tensor datasets ready for the Trainer.
+    Parameters:
+        cfg: configuration providing data_file and the split/window sizes
+        device: device the resulting tensors are moved to
+    Returns:
+        train_dataset, val_dataset: TensorDataset instances for training
+            and validation
+    """
     df = pd.read_parquet(cfg.data_file)
     df["anonymised_data_centre_name"] = df["anonymised_data_centre_name"].map(
         lambda x: int(x.split("#")[1])
@@ -107,15 +97,31 @@ def load_datasets(
     return train_dataset, val_dataset
 
 
-def retrieve_logged_metric(metric: str, run_name: str, runs_dir: Path) -> list[float]:
-    event_dir = next(runs_dir.glob(f"**/{run_name}"))
+RUNS_ROOT = Path("runs")  # Trainer.init_writer always writes under "runs/train/..."
+
+
+def retrieve_logged_metric(metric: str, run_name: str, runs_root: Path = RUNS_ROOT) -> list[float]:
+    """Read back the values a Trainer run logged for one TensorBoard scalar.
+    Parameters:
+        metric: scalar tag as logged by Trainer.log_metrics (e.g. "Val/loss")
+        run_name: the trial's run directory name, as passed to writer_dir
+        runs_root: directory to search for the matching event file under
+    Returns:
+        values: the scalar's logged values, in logging order
+    """
+    event_dir = next(runs_root.glob(f"**/{run_name}"))
     accumulator = EventAccumulator(str(event_dir))
     accumulator.Reload()
     return [event.value for event in accumulator.Scalars(metric)]
 
 
 class Objective:
-    """Optuna objective that trains one model per trial and reports val loss."""
+    """Optuna objective that trains one model per trial and reports val loss.
+
+    Tracks the best trial seen so far and persists its model weights to
+    `output_dir/best_model.pt`, overwriting the file whenever a new trial
+    improves on the previous best validation loss.
+    """
 
     def __init__(
         self,
@@ -125,19 +131,34 @@ class Objective:
         device: torch.device,
         output_dir: Path,
     ):
+        """Parameters:
+        cfg: base configuration shared by all trials (search parameters
+            are overridden per-trial in __call__)
+        train_dataset, val_dataset: datasets reused unchanged across trials
+        device: device to train each trial's model on
+        output_dir: directory the best trial's weights are written to
+        """
         self.cfg = cfg
         self.train_dataset = train_dataset
         self.val_dataset = val_dataset
         self.device = device
-        self.runs_dir = output_dir / "runs"
+        self.run_prefix = output_dir.name
         self.best_model_path = output_dir / "best_model.pt"
         self.best_loss = float("inf")
         self.best_cfg: SimpleNamespace | None = None
 
     def __call__(self, trial: optuna.Trial) -> float:
+        """Train one EncoderEmbedDecoder with trial-suggested hyperparameters
+        and return its validation loss for Optuna to minimize.
+        Parameters:
+            trial: the active Optuna trial, used to suggest rnn_layers,
+                hidden_size and emb_size
+        Returns:
+            val_loss: mean of the trial's logged "Val/loss" scalar
+        """
         rnn_layers = trial.suggest_categorical("rnn_layers", [1, 2])
         hidden_size = trial.suggest_categorical("hidden_size", [2**i for i in range(8, 11)])
-        emb_size = trial.suggest_categorical("emb_size", [8, 16, 32, 64, self.cfg.num_units])
+        emb_size = trial.suggest_categorical("emb_size", [8, 16, 32, 64, len(self.cfg.units)])
 
         trial_cfg = SimpleNamespace(**vars(self.cfg))
         trial_cfg.rnn_layers = rnn_layers
@@ -150,13 +171,13 @@ class Objective:
             model=model,
             cfg=trial_cfg,
             device=self.device,
-            writer_dir=str(self.runs_dir / run_name),
+            writer_dir=f"{self.run_prefix}/{run_name}",
             train_dataset=self.train_dataset,
             val_dataset=self.val_dataset,
         )
         trainer.train()
 
-        val_loss = float(np.mean(retrieve_logged_metric("Val/loss", run_name, self.runs_dir)))
+        val_loss = float(np.mean(retrieve_logged_metric("Val/loss", run_name)))
         logger.info("Trial %d finished: %s -> val_loss=%.5f", trial.number, trial.params, val_loss)
 
         if val_loss < self.best_loss:
@@ -172,6 +193,15 @@ class Objective:
 
 
 def save_best_embeddings(cfg: SimpleNamespace, model_path: Path, output_dir: Path, device: torch.device) -> Path:
+    """Reload the best trial's model and export its learned unit embeddings.
+    Parameters:
+        cfg: the best trial's configuration (rnn_layers/hidden_size/emb_size)
+        model_path: path to the best trial's saved state dict
+        output_dir: directory the embeddings pickle is written to
+        device: device to load the model onto
+    Returns:
+        embeddings_path: path to the saved embeddings.pkl file
+    """
     model = EncoderEmbedDecoder(cfg).to_device(device)
     model.load_state_dict(torch.load(model_path, weights_only=True))
 
@@ -186,6 +216,10 @@ def save_best_embeddings(cfg: SimpleNamespace, model_path: Path, output_dir: Pat
 
 
 def main() -> None:
+    """Run the end-to-end hyperparameter search: load data, run the Optuna
+    study until it hits --n-trials or --timeout, then save the best trial's
+    model weights and unit embeddings under --output-dir.
+    """
     args = parse_args()
     cfg = build_config(args)
 

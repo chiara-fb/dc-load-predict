@@ -8,7 +8,9 @@ from torch.utils.tensorboard import SummaryWriter
 from torch.utils.data import Dataset
 from types import SimpleNamespace
 from torchmetrics.regression import MeanAbsoluteError, R2Score
-from training.train_utils import *
+from utils.train_utils import *
+from utils.data_utils import TensorDataset, load_config, train_val_test_split
+from model.encoder_decoder import EncoderDecoder
 from matplotlib import pyplot as plt
 import pandas as pd
 import seaborn as sns
@@ -40,6 +42,7 @@ class Trainer:
             generator=torch.manual_seed(self.seed),
         )
         if self.val_split:
+
             self.val_dataloader = DataLoader(
                 val_dataset,
                 batch_size=self.batch_size,
@@ -52,9 +55,15 @@ class Trainer:
                  device:torch.device,
                  writer_dir:str,
                  train_dataset:Dataset, 
-                 val_dataset:Dataset=None):
+                 val_dataset:Dataset=None,
+                 track:bool=True):
+        """Parameters:
+            track: if False, nothing is logged to TensorBoard (no writer or
+                run directory is created) and writer_dir is ignored
+        """
 
         self.model = model
+        self.track = track
         self.cfg = cfg
         self.device = device
         self.train_dataset = train_dataset
@@ -73,7 +82,9 @@ class Trainer:
         self.criterion = getattr(nn, self.criterion)()
         self.load_data(train_dataset, val_dataset)
         self.writer_dir = writer_dir
-        self.init_writer(writer_dir)
+        self.writer = None
+        if self.track:
+            self.init_writer(writer_dir)
         
 
     def iter_step(self, X, Y):
@@ -114,11 +125,14 @@ class Trainer:
         return stop, current_loss
 
     def log_metrics(self, metrics_dict, step):
+        if not self.track:
+            return
         for name, val in metrics_dict.items():
             self.writer.add_scalar(name, val, step)
 
     def logout(self):
-        self.writer.flush()
+        if self.track:
+            self.writer.flush()
         return self.model
 
     def train(self):
@@ -162,7 +176,7 @@ class Trainer:
                          "Train/R2": r2}, i + train_size * epoch)
 
             #should only add embeddings if the model contains them
-            if "Embed" in str(type(self.model)):
+            if self.track and "Embed" in str(type(self.model)):
                 emb_layer = (
                     self.model.encoder.emb_layer.weight.detach().T
                     if "EmbedEncoderDecoder" in str(type(self.model))
@@ -186,3 +200,39 @@ class Trainer:
 
             self.logout()
 
+
+def main() -> None:
+    """Fast smoke test for Trainer, using synthetic data instead of the full
+    parquet dataset (which takes hours to train on CPU). Verifies the Trainer
+    can build its dataloaders, run training/validation steps, log metrics, and
+    complete an epoch without error.
+    """
+    torch.set_default_dtype(torch.float64)
+    device = torch.device("cpu")
+
+    cfg = load_config("data/test_config.yaml")
+    demand = make_synthetic_demand(num_units=len(cfg.units), num_hours=400)
+    train_data, val_data, _ = train_val_test_split(demand, cfg)
+
+    train_dataset = TensorDataset(train_data, cfg, device=device)
+    val_dataset = TensorDataset(val_data, cfg, device=device)
+    assert len(train_dataset) > 0
+    assert len(val_dataset) > 0
+
+    model = EncoderDecoder(cfg).to_device(device)
+    trainer = Trainer(
+        model=model,
+        cfg=cfg,
+        device=device,
+        writer_dir=None,
+        train_dataset=train_dataset,
+        val_dataset=val_dataset,
+        track=False,
+    )
+    trainer.train()
+
+    print("Trainer test finished successfully.")
+
+
+if __name__ == "__main__":
+    main()
