@@ -6,11 +6,12 @@ Analyzing hourly consumption of data centres in the UK.
 
 ```
 data-centre-load/
-├── data/
-│   ├── config.yaml                   # model/training config for the full dataset
-│   ├── test_config.yaml              # tiny config for the synthetic smoke test
-│   └── *.csv, *.parquet              # raw data files (not tracked)
-├── output/                           # run artifacts: TensorBoard logs, plots (not tracked)
+├── clustering/
+│   ├──cluster_utils.py               # shared helpers (data loading, config) for the scripts below
+│   ├──statistical_analysis.py        # produce figures and csv statistics of the hourly utilisation of units
+│   └──time_series_clustering.py      # cluster units on 1y of hourly data (DTW k-medoids, dilated-RNN autoencoder), best no. of clusters by silhouette score
+├── data/                             # data, config (untracked)
+├── output/                           # logs, plots, csv (untracked)
 ├── notebooks/
 │   └── data_analysis.ipynb           # exploratory analysis of demand data
 ├── src/
@@ -21,30 +22,12 @@ data-centre-load/
 │   ├── utils/
 │   │   ├── data_utils.py             # config loading, train/val/test split, Dataset classes
 │   │   └── train_utils.py            # config/metrics formatting, plotting helpers, synthetic demand
-│   ├── train.py                      # Trainer: training loop, logging, early stopping; main() is a synthetic-data smoke test
-│   └── optimize_hyperparameters.py   # Optuna hyperparameter search entry point
-├── analyze_time_series.py            # statistical analysis of the demand time series
-├── analyze_utilisation.py            # utilisation analysis of cfg.units: 11 figures + unit_summary.csv
+│   ├── train.py                      # training loop, logging, early stopping
+│   └── optimize_hyperparameters.py   # optuna hyperparameter search entry point
 ├── requirements.txt
 └── README.md
 ```
 
-## Running scripts
-
-Modules under `src/` import each other with flat paths (e.g. `from model...`, `from utils...`), so `src/` itself must be on `sys.path`. Run scripts directly from the repo root — Python automatically adds a script's own directory to `sys.path`, so no extra setup (`PYTHONPATH`, `-m`, editable installs) is needed:
-
-```
-python src/optimize_hyperparameters.py --n-trials 20
-python src/train.py
-```
-
-The utilisation analysis writes its figures and CSVs to `output/utilisation_analysis/`. Use `--only` to run some steps (e.g. `--only overview autocorrelation`; the slow `seasonal_strength` step takes about 3 minutes) and `--embeddings output/hyperparameter_search/embeddings.pkl` to compare the learned unit embeddings with the behavioural clusters:
-
-```
-python analyze_utilisation.py
-```
-
-Data paths (e.g. `data/...`) are resolved relative to the current working directory, so run these from the repo root, not from inside `src/`.
 
 ## Raw data sources
 

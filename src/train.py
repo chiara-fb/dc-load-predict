@@ -53,11 +53,13 @@ class Trainer:
                  model:torch.nn.Module, 
                  cfg:SimpleNamespace, 
                  device:torch.device,
-                 writer_dir:str,
                  train_dataset:Dataset, 
                  val_dataset:Dataset=None,
+                 writer_dir:str=None,
                  track:bool=True):
         """Parameters:
+            writer_dir: name of the TensorBoard run under runs/train/ (defaults
+                to a timestamp)
             track: if False, nothing is logged to TensorBoard (no writer or
                 run directory is created) and writer_dir is ignored
         """
@@ -204,8 +206,8 @@ class Trainer:
 def main() -> None:
     """Fast smoke test for Trainer, using synthetic data instead of the full
     parquet dataset (which takes hours to train on CPU). Verifies the Trainer
-    can build its dataloaders, run training/validation steps, log metrics, and
-    complete an epoch without error.
+    can build its dataloaders, run training/validation steps and complete an
+    epoch without error. Nothing is logged to TensorBoard (track=False).
     """
     torch.set_default_dtype(torch.float64)
     device = torch.device("cpu")
@@ -224,7 +226,6 @@ def main() -> None:
         model=model,
         cfg=cfg,
         device=device,
-        writer_dir=None,
         train_dataset=train_dataset,
         val_dataset=val_dataset,
         track=False,

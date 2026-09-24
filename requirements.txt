@@ -1,11 +1,16 @@
+aeon
 chronos-forecasting
 matplotlib
 optuna
+numba
+numpy
 pandas
 pyarrow
+scikit-learn
 seaborn
 statsmodels
 tensorboard
+tensorflow
 torch
 torchmetrics
 pyyaml
