@@ -5,7 +5,7 @@ Analyzing hourly consumption of data centres in the UK.
 ## Project structure
 
 ```
-data-centre-load/
+dc-load-predict/
 ├── clustering/
 │   ├──cluster_utils.py               # shared helpers (data loading, config) for the scripts below
 │   ├──statistical_analysis.py        # produce figures and csv statistics of the hourly utilisation of units
