@@ -19,14 +19,16 @@ DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 GROUP_COLORS = {"Type": (0, 4, 6, 8), "Voltage": (3, 2, 1, 7)}
 
 
-def load_hourly(path: Path, cfg) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Read the parquet file and build the hourly utilisation table.
+def load_hourly(path: Path, cfg, resample: bool = True) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Read the parquet file and build the utilisation table.
     Parameters:
         path: parquet file with half-hourly `hh_utilisation_ratio` per data centre
         cfg: configuration providing `units`
+        resample: if True (default) average the half-hourly values to hourly means,
+            otherwise keep the original half-hourly resolution
     Returns:
-        hourly: hourly mean utilisation (UTC timestamps x units), columns ordered
-            as cfg.units, values above 1 kept as they are
+        hourly: hourly (or half-hourly) mean utilisation (UTC timestamps x units),
+            columns ordered as cfg.units, values above 1 kept as they are
         meta: "Type" and "Voltage" per unit
     """
     raw = pd.read_parquet(path)
@@ -41,7 +43,7 @@ def load_hourly(path: Path, cfg) -> tuple[pd.DataFrame, pd.DataFrame]:
     meta["Voltage"] = meta["Voltage"].str.split(" ").str[0]
 
     half_hourly = raw.pivot_table(index="timestamp", columns="unit", values="hh_utilisation_ratio")
-    hourly = half_hourly.resample("h").mean()
+    hourly = half_hourly.resample("h").mean() if resample else half_hourly
 
     units = [u for u in cfg.units if u in hourly.columns]
     missing = sorted(set(cfg.units) - set(units))
@@ -60,7 +62,9 @@ def build_palette(meta: pd.DataFrame, colors: list[str]) -> dict:
 
 def local_index(index: pd.DatetimeIndex) -> pd.DatetimeIndex:
     """UTC timestamps -> UK local time, which is what daily routines follow."""
-    return index.tz_localize("UTC").tz_convert("Europe/London")
+    if index.tz is None:
+        index = index.tz_localize("UTC")
+    return index.tz_convert("Europe/London")
 
 
 def hour_of_week(index: pd.DatetimeIndex) -> np.ndarray:

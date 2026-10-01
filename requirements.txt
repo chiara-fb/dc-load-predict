@@ -1,10 +1,12 @@
 aeon
 chronos-forecasting
+dash
 matplotlib
 optuna
 numba
 numpy
 pandas
+plotly
 pyarrow
 scikit-learn
 seaborn
