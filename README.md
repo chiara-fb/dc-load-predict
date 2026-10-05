@@ -29,6 +29,25 @@ dc-load-predict/
 ```
 
 
+## Sample selection
+
+All scripts in `clustering/` read the data centres to analyse from `data/config.yaml`, through `cluster_utils.load_hourly`:
+
+- without a `selection` block, or with `method: units`, they use the `units` list of the config;
+- with `method: auto`, `cluster_utils.select_units` picks them from the half-hourly data, dropping units with a too short history, that are almost always off, or that are often above their capacity.
+
+```yaml
+selection:
+  method: auto              # "auto" = select_units with the thresholds below, "units" = use `units`
+  min_history_days: 365     # minimum days between first and last reading
+  off_threshold: 0.01       # a half-hour below this utilisation counts as "off"
+  max_off_share: 0.5        # drop units off in more than this share of their half-hours
+  over_threshold: 1.0       # a half-hour above this utilisation counts as a data error
+  max_over_share: 0.01      # drop units above over_threshold in more than this share of their half-hours
+```
+
+Thresholds left out take the defaults above (`cluster_utils.SELECTION_DEFAULTS`).
+
 ## Raw data sources
 
 [UKPN Data Centre Demand Profiles](https://ukpowernetworks.opendatasoft.com/explore/assets/ukpn-data-centre-demand-profiles/export/)
