@@ -158,8 +158,8 @@ def make_methods(args: argparse.Namespace) -> list[Method]:
 
 
 def year_window(hourly: pd.DataFrame, year: int, weeks: int) -> pd.DataFrame:
-    """`weeks` complete Monday-to-Sunday weeks starting at the first Monday of `year`."""
-    first_monday = next(t for t in pd.date_range(f"{year}-01-01", periods=7, freq="D") if t.dayofweek == 0)
+    """`weeks` complete Monday-to-Sunday weeks starting at the first Monday of `year`, in the time zone of the index."""
+    first_monday = next(t for t in pd.date_range(f"{year}-01-01", periods=7, freq="D", tz=hourly.index.tz) if t.dayofweek == 0)
     window = hourly.loc[first_monday: first_monday + pd.Timedelta(hours=weeks * WEEK - 1)]
     if len(window) != weeks * WEEK:
         raise ValueError(f"The data does not cover {weeks} weeks from {first_monday:%Y-%m-%d}")
