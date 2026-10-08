@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from utils.data_utils import load_config  # noqa: E402,F401  (re-exported for the scripts)
 
 DEFAULT_DATA = Path("data/ukpn-data-centre-demand-profiles.parquet")
 DEFAULT_CONFIG = Path("data/config.yaml")
