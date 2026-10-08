@@ -7,9 +7,10 @@ from tqdm import tqdm
 from torch.utils.tensorboard import SummaryWriter
 from torch.utils.data import Dataset
 from types import SimpleNamespace
+import yaml
 from torchmetrics.regression import MeanAbsoluteError, R2Score
 from utils.train_utils import *
-from utils.data_utils import TensorDataset, load_config, train_val_test_split
+from utils.data_utils import TensorDataset, train_val_test_split
 from model.encoder_decoder import EncoderDecoder
 from matplotlib import pyplot as plt
 import pandas as pd
@@ -212,7 +213,8 @@ def main() -> None:
     torch.set_default_dtype(torch.float64)
     device = torch.device("cpu")
 
-    cfg = load_config("data/test_config.yaml")
+    with open("data/test_config.yaml") as f:
+        cfg = SimpleNamespace(**yaml.safe_load(f))
     demand = make_synthetic_demand(num_units=len(cfg.units), num_hours=400)
     train_data, val_data, _ = train_val_test_split(demand, cfg)
 

@@ -4,21 +4,6 @@ import pandas as pd
 import numpy as np
 from types import SimpleNamespace
 
-import yaml
-
-
-def load_config(path: str) -> SimpleNamespace:
-    """Load a YAML configuration file into a SimpleNamespace.
-    Parameters:
-        path: path to the YAML file (e.g. "data/config.yaml")
-    Returns:
-        cfg: SimpleNamespace with every key in the file
-    """
-    with open(path) as f:
-        config = yaml.safe_load(f)
-    return SimpleNamespace(**config)
-
-
 def train_val_test_split(df: pd.DataFrame, cfg: SimpleNamespace) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     
     train_data = []

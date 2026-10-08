@@ -13,10 +13,11 @@ import numpy as np
 import optuna
 import pandas as pd
 import torch
+import yaml
 from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
 
 from model.encoder_embed_decoder import EncoderEmbedDecoder
-from utils.data_utils import TensorDataset, load_config, train_val_test_split
+from utils.data_utils import TensorDataset, train_val_test_split
 from train import Trainer
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -61,7 +62,8 @@ def build_config(args: argparse.Namespace) -> SimpleNamespace:
         cfg: SimpleNamespace configuration shared by the model, the
             Trainer, and the Optuna objective
     """
-    cfg = load_config(args.config)
+    with open(args.config) as f:
+        cfg = SimpleNamespace(**yaml.safe_load(f))
     cfg.data_file = str(args.data_file)
     cfg.epochs = args.epochs
     cfg.seed = args.seed

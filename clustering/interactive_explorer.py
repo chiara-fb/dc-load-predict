@@ -16,13 +16,15 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 import plotly.graph_objects as go
 from dash import Dash, Input, Output, dcc, html
+import yaml
 from plotly.subplots import make_subplots
 
-from cluster_utils import DEFAULT_CONFIG, DEFAULT_DATA, load_config, load_hourly, local_index
+from cluster_utils import DEFAULT_CONFIG, DEFAULT_DATA, load_sample_data
 
 # resampling rule, panel title and line width of each panel, top to bottom
 PANELS = (
@@ -35,7 +37,8 @@ VIEWS = {"unit": "Single data centre", "Type": "Average by data centre type", "V
 # categorical slots in fixed order: colour follows the group label, never its rank
 SERIES_COLORS = ("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#4a3aa7", "#e34948")
 INK, MUTED, GRID, SURFACE = "#0b0b0b", "#898781", "#e1e0d9", "#fcfcfb"
-
+WEEK = 168
+DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 # def aggregate(series: pd.Series, rule: str) -> pd.Series:
 #     if rule == "W-MON":
@@ -154,17 +157,21 @@ def create_app(hourly: pd.DataFrame, meta: pd.DataFrame) -> Dash:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--data", type=Path, default=DEFAULT_DATA, help="Parquet file with the half-hourly demand profiles")
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="YAML config with the units to show, or the selection thresholds")
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])    
+    parser.add_argument("--config", type=str, default="data/config.yaml")
+    parser.add_argument("--data", type=str, default="data/ukpn-data-centre-demand-profiles.parquet")
     parser.add_argument("--port", type=int, default=8050)
     parser.add_argument("--debug", action="store_true", help="Run Dash in debug mode (auto-reload)")
     args = parser.parse_args()
 
-    hourly, meta = load_hourly(args.data, load_config(args.config))
-    hourly.index = local_index(hourly.index)  # daily/weekly/monthly means follow UK local time
-    print(f"Loaded {hourly.shape[1]} data centres, {hourly.index[0]:%Y-%m-%d} to {hourly.index[-1]:%Y-%m-%d}.")
-    create_app(hourly, meta).run(port=args.port, debug=args.debug)
+    with open(Path(args.config)) as f:
+        cfg = SimpleNamespace(**yaml.safe_load(f))
+
+    data_file = Path(getattr(cfg, "data_file", args.data))
+    df, meta = load_sample_data(data_file, cfg)
+    df.index = df.index.tz_convert("Europe/London")  # daily/weekly/monthly means follow UK local time
+    print(f"Loaded {df.shape[1]} data centres, {df.index[0]:%Y-%m-%d} to {df.index[-1]:%Y-%m-%d}.")
+    create_app(df, meta).run(port=args.port, debug=args.debug)
 
 
 if __name__ == "__main__":

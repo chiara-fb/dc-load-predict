@@ -46,6 +46,7 @@ import time
 import warnings
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Callable
 
 os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")  # keep TensorFlow quiet
@@ -55,6 +56,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import seaborn as sns
+import yaml
 from aeon.clustering import TimeSeriesKMeans, TimeSeriesKMedoids
 from aeon.clustering.deep_learning import AEDRNNClusterer
 from aeon.distances import pairwise_distance
@@ -66,7 +68,7 @@ from scipy.spatial.distance import pdist, squareform
 from sklearn.metrics import adjusted_rand_score, normalized_mutual_info_score, silhouette_score
 
 from cluster_utils import (
-    DAYS, DEFAULT_CONFIG, DEFAULT_DATA, WEEK, build_palette, load_config, load_hourly, local_index, weekly_profiles,
+    DAYS, DEFAULT_CONFIG, DEFAULT_DATA, WEEK, build_palette, load_sample_data,
 )
 
 DEFAULT_OUTPUT = Path("output/clustering")
@@ -184,8 +186,9 @@ def prepare_years(hourly: pd.DataFrame, years: list[int], weeks: int, min_covera
 def unit_features(window: pd.DataFrame) -> pd.DataFrame:
     """Characteristics of each unit, measured on the raw hourly utilisation of the year."""
     h = window
-    profile = weekly_profiles(h)
-    hour_of_day = h.groupby(local_index(h.index).hour).mean()
+    local = h.index.tz_convert("Europe/London")
+    profile = h.groupby(local.dayofweek * 24 + local.hour).mean()  # mean per hour of the (local) week
+    hour_of_day = h.groupby(local.hour).mean()
     daily = h.resample("D").mean()
 
     features = pd.DataFrame(index=pd.Index(h.columns, name="unit"))
@@ -332,7 +335,8 @@ def plot_clusters(
     clusters = list(summary.index)
     k = len(clusters)
     colors = dict(zip(clusters, sns.color_palette("colorblind", k)))
-    folded = weekly_profiles(series)  # typical week of each unit, 168 x units
+    local = series.index.tz_convert("Europe/London")
+    folded = series.groupby(local.dayofweek * 24 + local.hour).mean()  # typical week of each unit, 168 x units
     daily = series.resample("D").mean()
 
     fig = plt.figure(figsize=(22, max(9, 1.8 * k + 2)))
@@ -474,11 +478,12 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     warnings.filterwarnings("ignore")
     args = parse_args()
-    cfg = load_config(args.config)
+    with open(args.config) as f:
+        cfg = SimpleNamespace(**yaml.safe_load(f))
     args.output.mkdir(parents=True, exist_ok=True)
     sns.set_theme(style="whitegrid", context="paper")
 
-    hourly, meta = load_hourly(args.data, cfg)
+    hourly, meta = load_sample_data(args.data, cfg)
     print("Selecting the data")
     windows, units = prepare_years(hourly, args.years, args.weeks, args.min_coverage)
     units = pd.Index(units)

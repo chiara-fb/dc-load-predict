@@ -1,5 +1,4 @@
-"""Statistical analysis of the hourly utilisation of the data centres selected in the config
-(cfg.units, or select_units with the thresholds of cfg.selection; see cluster_utils.config_units).
+"""Statistical analysis of the hourly utilisation of the data centres selected in the config.
 
 The raw data is half-hourly; it is resampled to hourly means so that lags and
 periods are expressed in hours, like the rest of the pipeline, and restricted to
@@ -17,12 +16,14 @@ import argparse
 import inspect
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import seaborn as sns
+import yaml
 from matplotlib.colors import to_rgb
 from matplotlib.gridspec import GridSpec, GridSpecFromSubplotSpec
 from matplotlib.lines import Line2D
@@ -36,7 +37,7 @@ from statsmodels.tsa.seasonal import STL
 from statsmodels.tsa.stattools import acf, levinson_durbin
 from tqdm import tqdm
 
-from cluster_utils import DAYS, DEFAULT_CONFIG, DEFAULT_DATA, build_palette, load_config, load_hourly, local_index, weekly_profiles
+from cluster_utils import build_palette, load_sample_data
 
 PACF_TABLE_LAGS = (1, 2, 3, 6, 12, 24, 48, 72, 168, 336)
 ERROR_WINDOW_DAYS = 90  # rolling window of the forecast error in step 08
@@ -188,11 +189,12 @@ def overview(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, out: Path)
 
 def typical_week(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, out: Path, summary: pd.DataFrame) -> None:
     """02 - typical week by data-centre type, and each unit's weekly shape."""
-    profile = weekly_profiles(hourly)  # mean per hour of the (local) week: 168 rows x units
+    local = hourly.index.tz_convert("Europe/London")
+    profile = hourly.groupby(local.dayofweek * 24 + local.hour).mean()  # mean per hour of the (local) week: 168 rows x units
     profile.index.name = "hour_of_week"
     profile.to_csv(out / "weekly_profiles.csv")
 
-    local_hours = hourly.groupby(local_index(hourly.index).hour).mean()
+    local_hours = hourly.groupby(local.hour).mean()
     summary["daily_amp"] = (local_hours.max() - local_hours.min()) / summary["mean"]
     summary["weekend_ratio"] = profile.iloc[5 * 24:].mean() / profile.iloc[: 5 * 24].mean()
 
@@ -205,7 +207,7 @@ def typical_week(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, out: P
     for j, t in enumerate(types):
         ax = fig.add_subplot(gs[0, j])
         im = ax.imshow(grids[t], aspect="auto", cmap="rocket_r", vmin=vmin, vmax=vmax)
-        ax.set_yticks(range(7), DAYS)
+        ax.set_yticks(range(7), ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])
         ax.set_xticks(range(0, 24, 3))
         ax.set_xlabel("Hour of day (UK local time)")
         ax.set_title(f"{t}: mean utilisation\n({len(units_of_type(meta, t))} units)")
@@ -219,7 +221,7 @@ def typical_week(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, out: P
     cmap.set_bad("#e6e6e6")
     im = ax.imshow(np.ma.masked_invalid(scaled[order].T.to_numpy()), aspect="auto", cmap=cmap, interpolation="nearest")
     ax.set_yticks([])
-    ax.set_xticks(np.arange(7) * 24 + 12, DAYS)
+    ax.set_xticks(np.arange(7) * 24 + 12, ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])
     for d in range(1, 7):
         ax.axvline(d * 24 - 0.5, color="white", linewidth=0.8)
     ax.grid(False)
@@ -428,7 +430,7 @@ def calendar(hourly: pd.DataFrame, out: Path) -> None:
         im = ax.imshow(grid, aspect="auto", cmap="vlag", vmin=1 - deviation, vmax=1 + deviation)
         month_starts = pd.date_range(jan1, periods=12, freq="MS")
         ax.set_xticks((month_starts.dayofyear - 1 + jan1.dayofweek) // 7, month_starts.strftime("%b"))
-        ax.set_yticks(range(7), DAYS, fontsize="small")
+        ax.set_yticks(range(7), ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], fontsize="small")
         ax.set_ylabel(str(year), rotation=0, labelpad=22, fontweight="bold")
         ax.grid(False)
     fig.colorbar(im, ax=axes[:, 0], fraction=0.015, pad=0.01, label="Fleet median of utilisation / unit's own mean")
@@ -490,11 +492,12 @@ def fingerprints(hourly: pd.DataFrame, meta: pd.DataFrame, out: Path, summary: p
     ax.legend(handles=handles, fontsize="small", loc="best")
 
     ax = fig.add_subplot(gs[1])
-    scaled = scale_01(weekly_profiles(hourly)[units])
+    local = hourly.index.tz_convert("Europe/London")
+    scaled = scale_01(hourly.groupby(local.dayofweek * 24 + local.hour).mean()[units])  # typical week, 168 x units
     for c in range(k):
         members = units[labels == c]
         ax.plot(scaled[members].mean(axis=1).to_numpy(), color=cluster_colors[c], linewidth=1.5, label=f"cluster {c + 1} (n={len(members)})")
-    ax.set_xticks(np.arange(7) * 24 + 12, DAYS)
+    ax.set_xticks(np.arange(7) * 24 + 12, ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])
     for d in range(1, 7):
         ax.axvline(d * 24, color="#cccccc", linewidth=0.6)
     ax.set_xlim(0, 167)
@@ -532,9 +535,9 @@ STEPS = {
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--data", type=Path, default=DEFAULT_DATA)
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="YAML config providing units or selection, colors, years and rc_params")
-    parser.add_argument("--output", type=Path, default=Path("output/statistics"))
+    parser.add_argument("--config", type=str, default="data/config.yaml")
+    parser.add_argument("--data", type=str, default="data/ukpn-data-centre-demand-profiles.parquet")
+    parser.add_argument("--output", type=str, default="output/statistics")
     parser.add_argument("--only", nargs="+", choices=list(STEPS), help="Run only these steps (default: all)")
     parser.add_argument("--max-lag", type=int, default=336, help="Longest partial autocorrelation lag in hours")
     return parser.parse_args()
@@ -542,17 +545,21 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    cfg = load_config(args.config)
-    args.output.mkdir(parents=True, exist_ok=True)
+    with open(Path(args.config), "r") as f:
+        cfg = SimpleNamespace(**yaml.safe_load(f))
+    
+    data_file = Path(getattr(cfg, "data_file", args.data))
+    df, meta = load_sample_data(data_file, cfg)
+    print(f"Loaded {df.shape[1]} data centres, {len(df)} hourly timestamps ({df.index[0]:%Y-%m-%d} to {df.index[-1]:%Y-%m-%d}).")
+
+    # create output directory and set plotting style
+    save_path = Path(args.output)
+    save_path.mkdir(parents=True, exist_ok=True)
     sns.set_theme(style="whitegrid", context="paper", rc=cfg.rc_params)
 
-    hourly, meta = load_hourly(args.data, cfg)
-    hourly = hourly[hourly.index.year.isin(cfg.years)]
-    print(f"Loaded {hourly.shape[1]} data centres, {len(hourly)} hourly timestamps ({hourly.index[0]:%Y-%m-%d} to {hourly.index[-1]:%Y-%m-%d}).")
-
-    summary = pd.DataFrame({"mean": hourly.mean()})  # per-unit metrics, filled in by the steps
+    summary = pd.DataFrame({"mean": df.mean()})  # per-unit metrics, filled in by the steps
     summary.index.name = "unit"
-    inputs = {"hourly": hourly, "meta": meta, "palette": build_palette(meta, cfg.colors), "out": args.output, "summary": summary, "max_lag": args.max_lag}
+    inputs = {"hourly": df, "meta": meta, "palette": build_palette(meta, cfg.colors), "out": save_path, "summary": summary, "max_lag": args.max_lag}
     for name, step in STEPS.items():
         if args.only and name not in args.only:
             continue
@@ -561,12 +568,12 @@ def main() -> None:
         step(**{parameter: inputs[parameter] for parameter in inspect.signature(step).parameters})
         print(f"  done in {time.time() - start:.0f}s")
 
-    summary_path = args.output / "unit_summary.csv"
+    summary_path = save_path / "unit_summary.csv"
     if args.only and summary_path.exists():  # keep the columns of steps that did not run this time
         previous = pd.read_csv(summary_path, index_col="unit").drop(columns=["Type", "Voltage"], errors="ignore")
         summary = previous.drop(columns=summary.columns, errors="ignore").join(summary, how="outer")
     summary.join(meta).to_csv(summary_path)
-    print(f"Results written to {args.output.resolve()}")
+    print(f"Results written to {save_path.resolve()}")
 
 
 if __name__ == "__main__":
