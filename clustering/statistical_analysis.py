@@ -1,4 +1,5 @@
-"""Statistical analysis of the hourly utilisation of the data centres in cfg.units.
+"""Statistical analysis of the hourly utilisation of the data centres selected in the config
+(cfg.units, or select_units with the thresholds of cfg.selection; see cluster_utils.config_units).
 
 The raw data is half-hourly; it is resampled to hourly means so that lags and
 periods are expressed in hours, like the rest of the pipeline, and restricted to
@@ -532,7 +533,7 @@ STEPS = {
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA)
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="YAML config providing units, colors, years and rc_params")
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="YAML config providing units or selection, colors, years and rc_params")
     parser.add_argument("--output", type=Path, default=Path("output/statistics"))
     parser.add_argument("--only", nargs="+", choices=list(STEPS), help="Run only these steps (default: all)")
     parser.add_argument("--max-lag", type=int, default=336, help="Longest partial autocorrelation lag in hours")

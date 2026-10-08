@@ -1,6 +1,8 @@
 """
   * Each model is fitted on one year of hourlydata
-  * Units: those with at least 95% of their hours in every one of the three years and
+  * Units: of those selected in the config (cfg.units, or select_units with the thresholds
+    of cfg.selection; see cluster_utils.config_units), the ones with at least 95% of their
+    hours in every one of the three years and
     a non-constant series, so all years cluster the same units. 95% instead of 99%
     because fleet-wide gaps alone are about 1.3% of the hours; gaps (up to about 9 days)
     are filled by linear interpolation.
@@ -156,8 +158,8 @@ def make_methods(args: argparse.Namespace) -> list[Method]:
 
 
 def year_window(hourly: pd.DataFrame, year: int, weeks: int) -> pd.DataFrame:
-    """`weeks` complete Monday-to-Sunday weeks starting at the first Monday of `year`."""
-    first_monday = next(t for t in pd.date_range(f"{year}-01-01", periods=7, freq="D") if t.dayofweek == 0)
+    """`weeks` complete Monday-to-Sunday weeks starting at the first Monday of `year`, in the time zone of the index."""
+    first_monday = next(t for t in pd.date_range(f"{year}-01-01", periods=7, freq="D", tz=hourly.index.tz) if t.dayofweek == 0)
     window = hourly.loc[first_monday: first_monday + pd.Timedelta(hours=weeks * WEEK - 1)]
     if len(window) != weeks * WEEK:
         raise ValueError(f"The data does not cover {weeks} weeks from {first_monday:%Y-%m-%d}")
@@ -454,7 +456,7 @@ def plot_confusion(
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA)
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="YAML config providing units and colors")
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="YAML config providing units or selection, and colors")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--years", type=int, nargs="+", default=[2023, 2024, 2025], help="Years to fit (one model per year)")
     parser.add_argument("--weeks", type=int, default=52, help="Weeks of data per fit")

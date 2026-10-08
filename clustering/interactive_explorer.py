@@ -3,8 +3,10 @@
 Pick a data centre to see its hourly trace and its daily, weekly and monthly mean
 utilisation, or switch the view to compare the average profile of each data centre
 type or voltage level. The four panels share the time axis, so zooming one zooms all.
-Daily, weekly (Monday start) and monthly means follow UK local time. Run from the
-repo root and open the printed address in a browser:
+Daily, weekly (Monday start) and monthly means follow UK local time. The data centres
+shown are those selected in the config: cfg.units, or select_units with the thresholds
+of cfg.selection (see cluster_utils.config_units), as in the other clustering scripts.
+Run from the repo root and open the printed address in a browser:
 
     python clustering/interactive_explorer.py
     python clustering/interactive_explorer.py --data data/other.parquet --port 8060
@@ -154,7 +156,7 @@ def create_app(hourly: pd.DataFrame, meta: pd.DataFrame) -> Dash:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA, help="Parquet file with the half-hourly demand profiles")
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="YAML config listing the units to show")
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="YAML config with the units to show, or the selection thresholds")
     parser.add_argument("--port", type=int, default=8050)
     parser.add_argument("--debug", action="store_true", help="Run Dash in debug mode (auto-reload)")
     args = parser.parse_args()
