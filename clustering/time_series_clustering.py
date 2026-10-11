@@ -67,11 +67,8 @@ from scipy.optimize import linear_sum_assignment
 from scipy.spatial.distance import pdist, squareform
 from sklearn.metrics import adjusted_rand_score, normalized_mutual_info_score, silhouette_score
 
-from cluster_utils import (
-    DAYS, DEFAULT_CONFIG, DEFAULT_DATA, WEEK, build_palette, load_sample_data,
-)
+from cluster_utils import build_palette, load_sample_data
 
-DEFAULT_OUTPUT = Path("output/clustering")
 HEATMAP_FEATURES = ("mean", "cv", "zero_share", "daily_amp", "weekend_ratio", "acf_24", "acf_168", "trend_change_rel")
 FEATURE_LABELS = {
     "mean": "utilisation",
@@ -459,10 +456,9 @@ def plot_confusion(
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--data", type=Path, default=DEFAULT_DATA)
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="YAML config providing units or selection, and colors")
-    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
-    parser.add_argument("--years", type=int, nargs="+", default=[2023, 2024, 2025], help="Years to fit (one model per year)")
+    parser.add_argument("--config", type=str, default="data/config.yaml")
+    parser.add_argument("--data", type=str, default="data/ukpn-data-centre-demand-profiles.parquet")
+    parser.add_argument("--output", type=str, default="output/custering", help="Directory to write the results to")
     parser.add_argument("--weeks", type=int, default=52, help="Weeks of data per fit")
     parser.add_argument("--min-coverage", type=float, default=0.95, help="Share of hours a unit needs in every year")
     parser.add_argument("--k-min", type=int, default=2)
@@ -478,14 +474,18 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     warnings.filterwarnings("ignore")
     args = parse_args()
-    with open(args.config) as f:
+    
+    with open(Path(args.config)) as f:
         cfg = SimpleNamespace(**yaml.safe_load(f))
-    args.output.mkdir(parents=True, exist_ok=True)
+   
+    data_file = Path(getattr(cfg, "data_file", args.data))
+    df, meta = load_sample_data(data_file, cfg)
+
+    save_path = Path(args.output)
+    save_path.mkdir(parents=True, exist_ok=True)
     sns.set_theme(style="whitegrid", context="paper")
 
-    hourly, meta = load_sample_data(args.data, cfg)
-    print("Selecting the data")
-    windows, units = prepare_years(hourly, args.years, args.weeks, args.min_coverage)
+    windows, units = prepare_years(df, args.years, args.weeks, args.min_coverage)
     units = pd.Index(units)
     meta = meta.loc[units]
     palette = build_palette(meta, cfg.colors)
