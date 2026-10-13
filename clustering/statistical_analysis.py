@@ -38,9 +38,9 @@ from statsmodels.tsa.stattools import acf, levinson_durbin
 from tqdm import tqdm
 
 from cluster_utils import build_palette, load_sample_data
+from grid_impact import naive24_error
 
 PACF_TABLE_LAGS = (1, 2, 3, 6, 12, 24, 48, 72, 168, 336)
-ERROR_WINDOW_DAYS = 90  # rolling window of the forecast error in step 08
 FINGERPRINT_FEATURES = (
     "mean", "cv", "zero_share", "peak_to_avg", "daily_amp", "weekend_ratio",
     "trend_change_rel", "pacf_24", "pacf_168", "strength_daily", "strength_weekly",
@@ -377,42 +377,6 @@ def compute_seasonal_strength(hourly: pd.DataFrame, meta: pd.DataFrame, palette:
     save(fig, out, "06_seasonal_strength")
 
 
-def forecastability(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, out: Path, summary: pd.DataFrame) -> None:
-    """08 - error of the "same hour the day before" forecast (a baseline for the model), as a rolling mean over 3 months."""
-    error = (hourly - hourly.shift(24)).abs()
-    window = ERROR_WINDOW_DAYS * 24
-    rolling = error.rolling(window, min_periods=window // 2).mean().resample("D").last()  # one value per day
-    rolling.to_csv(out / "rolling_naive24_mae.csv")
-    summary["naive24_mae"] = rolling.median()
-    summary["naive24_rel_mae"] = summary["naive24_mae"] / summary["mean"]
-
-    fig, (ax0, ax1) = plt.subplots(1, 2, figsize=(18, 7.5), gridspec_kw={"width_ratios": [1, 1.2]})
-    ranked = summary["naive24_mae"].dropna().sort_values()
-    x = np.arange(len(ranked))
-    spread = rolling[ranked.index].quantile([0.25, 0.75])
-    ax0.bar(x, ranked, color=unit_colors(meta, palette, units=ranked.index), width=0.8)
-    ax0.vlines(x, spread.iloc[0], spread.iloc[1], color="black", linewidth=0.8, label="IQR over time")
-    ax0.axhline(ranked.median(), color="black", linestyle="--", linewidth=1, label=f"median {ranked.median():.3f}")
-    annotate_units(ax0, x[-4:], ranked.iloc[-4:], ranked.index[-4:])
-    ax0.set_xticks([])
-    ax0.set_xlabel("Data centres ranked by error")
-    ax0.set_ylabel(f"Median of the {ERROR_WINDOW_DAYS}-day rolling MAE")
-    ax0.set_title("Error per data centre")
-    ax0.legend(handles=ax0.get_legend_handles_labels()[0] + group_legend(palette), fontsize="small", ncol=2, loc="upper left")
-
-    for dc_type, color in palette["Type"].items():
-        block = rolling[units_of_type(meta, dc_type)]
-        ax1.fill_between(rolling.index, block.quantile(0.25, axis=1), block.quantile(0.75, axis=1), color=color, alpha=0.2)
-        ax1.plot(rolling.index, block.median(axis=1), color=color, linewidth=1.8, label=f"{dc_type} (median, IQR band)")
-    ax1.set_ylabel(f"{ERROR_WINDOW_DAYS}-day rolling MAE")
-    ax1.set_title("Error over time")
-    ax1.legend()
-    fig.suptitle('"Same hour the day before" forecast', y=1.02)
-    fig.tight_layout()
-    save(fig, out, "08_forecastability")
-    print(f"  median over units of the {ERROR_WINDOW_DAYS}-day rolling MAE: {ranked.median():.4f}")
-
-
 def calendar(hourly: pd.DataFrame, out: Path) -> None:
     """10 - fleet-wide utilisation per day relative to each unit's own average."""
     daily = hourly.resample("D").mean()
@@ -441,6 +405,8 @@ def calendar(hourly: pd.DataFrame, out: Path) -> None:
 
 def fingerprints(hourly: pd.DataFrame, meta: pd.DataFrame, out: Path, summary: pd.DataFrame) -> None:
     """07 - group units by their behaviour. Uses the metrics of the steps that ran before."""
+    if "naive24_rel_mae" not in summary:  # forecastability itself is in grid_impact.py
+        summary["naive24_rel_mae"] = naive24_error(hourly).median() / summary["mean"]
     features = [f for f in FINGERPRINT_FEATURES if f in summary]
     if len(features) < 3:
         print("  skipped: fewer than 3 metrics available (run the other steps first)")
@@ -527,7 +493,6 @@ STEPS = {
     "partial_autocorrelation": partial_autocorrelation,
     "trend": compute_trend,
     "seasonal_strength": compute_seasonal_strength,
-    "forecastability": forecastability,
     "calendar": calendar,
     "fingerprints": fingerprints,
 }
