@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 from types import SimpleNamespace
-
+import numpy as np
 import pandas as pd
 import yaml
 
@@ -31,7 +31,7 @@ def select_units(
     if getattr(cfg, "units", None) is not None: 
         return cfg.units
 
-    if getattr(cfg, "years", None) is not None:
+    if cfg.years is not None:
         df = df[df.index.year.isin(cfg.years)]
 
     # selection is applied to 30min data    
@@ -113,11 +113,12 @@ def load_sample_data(path: Path, cfg: SimpleNamespace) -> tuple[pd.DataFrame, pd
     return df, unit_info
 
 
-def build_palette(meta: pd.DataFrame, colors: list[str]) -> dict:
-    """Assign a colour from cfg.colors to every label of Type and Voltage."""
+def build_palette(meta: pd.DataFrame, cfg: SimpleNamespace) -> dict:
+    """Assign a color from cfg.colors and cfg.markers to every label of Type and Voltage."""
+    colors = getattr(cfg, "colors", np.random.rand(10, 3))  # fallback to random colours if not specified
     return {
-        column: {label: colors[indices[i % len(indices)] % len(colors)] for i, label in enumerate(sorted(meta[column].unique()))}
-        for column, indices in GROUP_COLORS.items()
+        col: {idx: (colors[indices[i % len(indices)]]) for i, idx in enumerate(sorted(meta[col].unique()))}
+        for col, indices in GROUP_COLORS.items()
     }
 
 

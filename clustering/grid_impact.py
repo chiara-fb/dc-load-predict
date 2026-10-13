@@ -241,7 +241,7 @@ def main() -> None:
     years = sorted(df.index.year.unique())
     metrics = pd.DataFrame(index=pd.MultiIndex.from_product([years, df.columns], names=["year", "unit"]))
     inputs = {
-        "hourly": df, "meta": meta, "palette": build_palette(meta, cfg.colors), "out": save_path, "metrics": metrics,
+        "hourly": df, "meta": meta, "palette": build_palette(meta, cfg), "out": save_path, "metrics": metrics,
         "demand": load_demand(Path(getattr(cfg, "demand_file", args.demand))),
     }
     for name, step in STEPS.items():

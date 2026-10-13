@@ -28,7 +28,7 @@ from dash import Dash, Input, Output, dcc, html
 import yaml
 from plotly.subplots import make_subplots
 
-from cluster_utils import load_sample_data
+from cluster_utils import build_palette, load_sample_data
 
 # resampling rule, panel title and line width of each panel, top to bottom
 PANELS = (
@@ -38,8 +38,6 @@ PANELS = (
     ("MS", "Monthly", 2.0),
 )
 VIEWS = {"unit": "Single data centre", "Type": "Average by data centre type", "Voltage": "Average by voltage level"}
-# categorical slots in fixed order: colour follows the group label, never its rank
-SERIES_COLORS = ("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#4a3aa7", "#e34948")
 INK, MUTED, GRID, SURFACE = "#0b0b0b", "#898781", "#e1e0d9", "#fcfcfb"
 WEEK = 168
 DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
@@ -110,14 +108,14 @@ def build_figure(series: dict[str, pd.Series], colors: dict[str, str], title: st
     return fig
 
 
-def group_figure(hourly: pd.DataFrame, meta: pd.DataFrame, column: str) -> go.Figure:
+def group_figure(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, column: str) -> go.Figure:
     """Mean over the data centres of each label of `column` (NaNs filled with 0), one line per label."""
     labels = sorted(meta[column].unique())
     counts = meta[column].value_counts()
     means = hourly.T.groupby(meta[column]).mean().T
     names = {label: f"{label} (n={counts[label]})" for label in labels}
     series = {names[label]: means[label] for label in labels}
-    colors = {names[label]: SERIES_COLORS[i % len(SERIES_COLORS)] for i, label in enumerate(labels)}
+    colors = {names[label]: palette[column][label] for label in labels}
     return build_figure(series, colors, f"Mean utilisation by {'data centre type' if column == 'Type' else 'voltage level'}")
 
 
@@ -125,8 +123,8 @@ def unit_label(unit: int, meta: pd.DataFrame) -> str:
     return f"Data centre {unit} - {meta.loc[unit, 'Type']}, {meta.loc[unit, 'Voltage']}"
 
 
-def create_app(hourly: pd.DataFrame, meta: pd.DataFrame) -> Dash:
-    group_figures = {column: group_figure(hourly, meta, column) for column in ("Type", "Voltage")}
+def create_app(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict) -> Dash:
+    group_figures = {column: group_figure(hourly, meta, palette, column) for column in ("Type", "Voltage")}
 
     app = Dash(__name__, title="Data centre explorer")
     control = {"display": "flex", "flexDirection": "column", "gap": "4px"}
@@ -165,7 +163,7 @@ def create_app(hourly: pd.DataFrame, meta: pd.DataFrame) -> Dash:
         if view != "unit":
             return group_figures[view]
         name = unit_label(unit, meta)
-        return build_figure({name: hourly[unit]}, {name: SERIES_COLORS[0]}, name)
+        return build_figure({name: hourly[unit]}, {name: palette["Type"][meta.loc[unit, "Type"]]}, name)
 
     return app
 
@@ -185,7 +183,7 @@ def main() -> None:
     df, meta = load_sample_data(data_file, cfg)
     df.index = df.index.tz_convert("Europe/London")  # daily/weekly/monthly means follow UK local time
     print(f"Loaded {df.shape[1]} data centres, {df.index[0]:%Y-%m-%d} to {df.index[-1]:%Y-%m-%d}.")
-    create_app(df, meta).run(port=args.port, debug=args.debug)
+    create_app(df, meta, build_palette(meta, cfg)).run(port=args.port, debug=args.debug)
 
 
 if __name__ == "__main__":

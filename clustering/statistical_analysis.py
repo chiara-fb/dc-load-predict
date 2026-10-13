@@ -1,6 +1,6 @@
 """Statistical analysis of the hourly utilisation of the data centres selected in the config.
 
-The raw data is half-hourly; it is resampled to hourly means so that lags and
+The raw data is 30-min; it is resampled to hourly means so that lags and
 periods are expressed in hours, like the rest of the pipeline, and restricted to
 the full calendar years in cfg.years. Plot styling comes from cfg.rc_params. Each analysis is
 a "step" that writes one multi-panel figure (and CSVs) to --output; per-unit
@@ -38,13 +38,12 @@ from statsmodels.tsa.stattools import acf, levinson_durbin
 from tqdm import tqdm
 
 from cluster_utils import build_palette, load_sample_data
-from grid_impact import naive24_error
 
 PACF_TABLE_LAGS = (1, 2, 3, 6, 12, 24, 48, 72, 168, 336)
 FINGERPRINT_FEATURES = (
     "mean", "cv", "zero_share", "peak_to_avg", "daily_amp", "weekend_ratio",
     "trend_change_rel", "pacf_24", "pacf_168", "strength_daily", "strength_weekly",
-    "strength_annual", "naive24_rel_mae",
+    "strength_annual"
 )
 
 
@@ -55,14 +54,6 @@ def save(fig: plt.Figure, out: Path, name: str) -> None:
     fig.savefig(out / f"{name}.png")  # dpi and bbox come from cfg.rc_params
     plt.close(fig)
 
-
-def unit_colors(meta: pd.DataFrame, palette: dict, column: str = "Type", units=None) -> list[str]:
-    units = meta.index if units is None else units
-    return [palette[column][meta.loc[u, column]] for u in units]
-
-
-def units_of_type(meta: pd.DataFrame, dc_type: str) -> pd.Index:
-    return meta.index[meta["Type"] == dc_type]
 
 
 def group_legend(palette: dict) -> list[Patch]:
@@ -126,22 +117,38 @@ def stl_strength(values: pd.Series, period: int) -> float:
 # -------------------------------------------------------------------------- steps
 
 
-def distribution(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, out: Path, summary: pd.DataFrame) -> None:
+def distribution(df: pd.DataFrame, meta: pd.DataFrame, palette: dict, hue:str) -> tuple[plt.Figure, df]:
     """04 - how much each data centre is used, ranked, plus pooled distributions."""
-    q = hourly.quantile([0.05, 0.25, 0.5, 0.75, 0.95, 0.99]).T
+    
+    markers = {"Co-located": "s", "Enterprise": "d", 
+               "Extra-High": "s", "High": "d", "Low": "o"} 
+    mask_cat = "Voltage" if hue == "Type" else "Type"
+    
+    q = df.quantile([0.05, 0.25, 0.5, 0.75, 0.95, 0.99]).T
+
+    summary = pd.DataFrame()
     summary["median"] = q[0.5]
-    summary["std"] = hourly.std()
+    summary["std"] = df.std()
     summary["cv"] = summary["std"] / summary["mean"]
     summary["p05"], summary["p95"], summary["p99"] = q[0.05], q[0.95], q[0.99]
     summary["peak_to_avg"] = q[0.99] / summary["mean"]
-    summary["zero_share"] = (hourly == 0).sum() / hourly.notna().sum()
-    summary["over_one_share"] = (hourly > 1).sum() / hourly.notna().sum()
-
+    summary["zero_share"] = (df == 0).sum() / df.notna().sum()
+    summary["over_one_share"] = (df > 1).sum() / df.notna().sum()
+    
     order = q[0.5].sort_values().index
     x = np.arange(len(order))
+    
+    mask_series = meta.loc[order, mask_cat]
+    colors = meta.loc[order, hue].map(palette[hue])
     fig, (ax0, ax1) = plt.subplots(1, 2, figsize=(16, 6.5), gridspec_kw={"width_ratios": [2, 1]})
     ax0.fill_between(x, q.loc[order, 0.25], q.loc[order, 0.75], color="#666666", alpha=0.4, label="IQR (25-75%)")
-    ax0.scatter(x, q.loc[order, 0.5], c=unit_colors(meta, palette, units=order), s=28, zorder=3, edgecolor="white", linewidth=0.4)
+    
+    for cat in mask_series.unique():
+        mask = mask_series == cat
+        ax0.scatter(x[mask], q.loc[order, 0.5][mask], 
+                    c=colors[mask], marker=markers[cat], 
+                    s=50, zorder=3, edgecolor="white", linewidth=0.4)
+        
     annotate_units(ax0, x[-4:], q.loc[order[-4:], 0.5], order[-4:])
     ax0.set_xticks([])
     ax0.set_xlabel("Data centres ranked by median utilisation")
@@ -150,24 +157,24 @@ def distribution(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, out: P
     ax0.legend(handles=ax0.get_legend_handles_labels()[0] + group_legend(palette), fontsize="small", ncol=2, loc="upper left")
 
     bins = np.linspace(0, 1.2, 97)
-    for dc_type, color in palette["Type"].items():
-        values = hourly[units_of_type(meta, dc_type)].to_numpy().ravel()
+    for name, color in palette[hue].items():  
+        values = df[meta.index[meta[hue] == name]].to_numpy().ravel()
         density, _ = np.histogram(values[~np.isnan(values)], bins=bins, density=True)
-        ax1.stairs(density, bins, color=color, linewidth=1.6, label=dc_type)
+        ax1.stairs(density, bins, color=color, linewidth=1.6, label=name)
     ax1.set_xlabel("Hourly utilisation ratio (readings above 1.2 not shown)")
     ax1.set_ylabel("Density")
     ax1.set_title("Pooled distribution by data-centre type")
     ax1.legend()
     fig.tight_layout()
-    save(fig, out, "04_distribution")
+
+    return fig, summary
 
 
-def overview(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, out: Path) -> None:
+def overview(df: pd.DataFrame, meta: pd.DataFrame, palette: dict) -> tuple[plt.Figure, pd.DataFrame]:
     """01 - every data centre over time (weekly mean)."""
-    weekly = hourly.resample("W").mean()
-    order = hourly.mean().sort_values(ascending=False).index
+    weekly = df.resample("W").mean()
+    order = df.mean().sort_values(ascending=False).index
     data = weekly[order].T.to_numpy()
-
     fig = plt.figure(figsize=(14, 14))
     gs = GridSpec(1, 2, figure=fig, width_ratios=[40, 1], wspace=0.03)
     ax = heatmap_with_side_bars(fig, gs[0], meta, palette, order)
@@ -187,14 +194,14 @@ def overview(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, out: Path)
     save(fig, out, "01_overview")
 
 
-def typical_week(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, out: Path, summary: pd.DataFrame) -> None:
+def typical_week(df: pd.DataFrame, meta: pd.DataFrame, palette: dict, out: Path, summary: pd.DataFrame) -> None:
     """02 - typical week by data-centre type, and each unit's weekly shape."""
-    local = hourly.index.tz_convert("Europe/London")
-    profile = hourly.groupby(local.dayofweek * 24 + local.hour).mean()  # mean per hour of the (local) week: 168 rows x units
+    local = df.index.tz_convert("Europe/London")
+    profile = df.groupby(local.dayofweek * 24 + local.hour).mean()  # mean per hour of the (local) week: 168 rows x units
     profile.index.name = "hour_of_week"
     profile.to_csv(out / "weekly_profiles.csv")
 
-    local_hours = hourly.groupby(local.hour).mean()
+    local_hours = df.groupby(local.hour).mean()
     summary["daily_amp"] = (local_hours.max() - local_hours.min()) / summary["mean"]
     summary["weekend_ratio"] = profile.iloc[5 * 24:].mean() / profile.iloc[: 5 * 24].mean()
 
@@ -231,9 +238,9 @@ def typical_week(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, out: P
     save(fig, out, "02_typical_week")
 
 
-def correlation(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, out: Path, summary: pd.DataFrame) -> None:
-    """03 - pairwise (Pearson) correlation between hourly series."""
-    corr = hourly.corr(min_periods=24 * 90)
+def correlation(df: pd.DataFrame, meta: pd.DataFrame, palette: dict, out: Path, summary: pd.DataFrame) -> None:
+    """03 - pairwise (Pearson) correlation between df series."""
+    corr = df.corr(min_periods=24 * 90)
     corr.to_csv(out / "correlation.csv")
     summary["mean_corr"] = corr.where(~np.eye(len(corr), dtype=bool)).mean()
 
@@ -250,15 +257,15 @@ def correlation(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, out: Pa
         xticklabels=True, yticklabels=True, cbar_pos=(0.03, 0.78, 0.02, 0.09),
     )
     g.ax_heatmap.tick_params(labelsize="xx-small")
-    g.figure.suptitle("Correlation of hourly utilisation", y=1.0)
+    g.figure.suptitle("Correlation of df utilisation", y=1.0)
     g.figure.legend(handles=group_legend(palette), loc="upper left", fontsize="small", frameon=False)
     save(g.figure, out, "03_correlation")
 
 
-def partial_autocorrelation(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, out: Path, summary: pd.DataFrame, max_lag: int) -> None:
+def partial_autocorrelation(df: pd.DataFrame, meta: pd.DataFrame, palette: dict, out: Path, summary: pd.DataFrame, max_lag: int) -> None:
     """11 - partial autocorrelation of each data centre up to --max-lag hours."""
     pacf = pd.DataFrame(
-        {u: partial_autocorr(s, max_lag) for u, s in hourly.items()},
+        {u: partial_autocorr(s, max_lag) for u, s in df.items()},
         index=pd.RangeIndex(max_lag + 1, name="lag_hours"),
     )
     pacf.to_csv(out / "partial_autocorrelation.csv")
@@ -281,7 +288,7 @@ def partial_autocorrelation(hourly: pd.DataFrame, meta: pd.DataFrame, palette: d
     ax.set_ylim(-0.6, 1.05)
     ax.set_xlabel("Lag (hours; dotted lines = whole days, bold = whole weeks)")
     ax.set_ylabel("Partial autocorrelation")
-    ax.set_title("Partial autocorrelation of hourly utilisation")
+    ax.set_title("Partial autocorrelation of df utilisation")
     ax.legend()
 
     table_lags = [lag for lag in PACF_TABLE_LAGS if lag <= max_lag]
@@ -299,47 +306,34 @@ def partial_autocorrelation(hourly: pd.DataFrame, meta: pd.DataFrame, palette: d
     save(fig, out, "11_partial_autocorrelation")
 
 
-def compute_trend(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, out: Path, summary: pd.DataFrame) -> None:
-    """05 - fleet level over time and how each unit changed between its first and last 90 days."""
-    daily = hourly.resample("D").mean()
+def compute_trend(df: pd.DataFrame, meta: pd.DataFrame, palette: dict, hue:str) -> tuple[plt.Figure, pd.DataFrame]:
+    """05 - fleet level over time."""
+
+    daily = df.resample("D").mean()
     observed = {u: s.dropna() for u, s in daily.items()}
     long_enough = pd.Series({u: (s.index[-1] - s.index[0]).days >= 180 for u, s in observed.items()})
     summary["mean_first90"] = pd.Series({u: s.iloc[:90].mean() for u, s in observed.items()}).where(long_enough)
     summary["mean_last90"] = pd.Series({u: s.iloc[-90:].mean() for u, s in observed.items()}).where(long_enough)
-    summary["trend_change"] = summary["mean_last90"] - summary["mean_first90"]
-    summary["trend_change_rel"] = summary["trend_change"] / summary["mean"]
 
-    fig, (ax0, ax1) = plt.subplots(1, 2, figsize=(17, 11), gridspec_kw={"width_ratios": [1.6, 1]})
+    fig, ax = plt.subplots(figsize=(17, 11))
     smooth = lambda s: s.rolling(30, center=True, min_periods=15).mean()
-    for dc_type, color in palette["Type"].items():
-        block = daily[units_of_type(meta, dc_type)]
-        ax0.fill_between(daily.index, smooth(block.quantile(0.25, axis=1)), smooth(block.quantile(0.75, axis=1)), color=color, alpha=0.2)
-        ax0.plot(daily.index, smooth(block.median(axis=1)), color=color, linewidth=1.8, label=f"{dc_type} (median, IQR band)")
-    ax0.set_ylabel("Utilisation ratio (30-day rolling mean of daily means)")
-    ax0.set_title("Fleet utilisation over time")
-    ax0.legend()
+    for name, color in palette[hue].items():
+        block = daily[units_of_type(meta, name)]
+        ax.fill_between(daily.index, smooth(block.quantile(0.25, axis=1)), smooth(block.quantile(0.75, axis=1)), color=color, alpha=0.2)
+        ax.plot(daily.index, smooth(block.median(axis=1)), color=color, linewidth=1.8, label=f"{dc_type} (median, IQR band)")
+    ax.set_ylabel("Utilisation ratio (30-day rolling mean of daily means)")
+    ax.set_title("Fleet utilisation over time")
+    ax.set_ylim(0,1)
+    ax.legend()
 
-    change = summary.loc[long_enough, ["mean_first90", "mean_last90", "trend_change"]].sort_values("trend_change")
-    y = np.arange(len(change))
-    ax1.hlines(y, change["mean_first90"], change["mean_last90"], color="#bbbbbb", linewidth=1.2)
-    ax1.scatter(change["mean_first90"], y, facecolor="white", edgecolor="#555555", s=22, zorder=3, label="first 90 days")
-    ax1.scatter(change["mean_last90"], y, c=unit_colors(meta, palette, units=change.index), s=26, zorder=3, label="last 90 days")
-    ax1.set_yticks(y, change.index, fontsize="xx-small")
-    ax1.grid(axis="y", visible=False)
-    ax1.set_xlabel("Mean utilisation")
-    ax1.set_title("First vs last 90 days\n(units with 180+ days; not seasonally adjusted)")
-    ax1.legend(
-        handles=ax1.get_legend_handles_labels()[0][:1] + [Patch(color=c, label=l) for l, c in palette["Type"].items()],
-        fontsize="small", loc="lower right",
-    )
     fig.tight_layout()
-    save(fig, out, "05_trend")
+    return fig, summary
 
 
-def compute_seasonal_strength(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, out: Path, summary: pd.DataFrame) -> None:
+def compute_seasonal_strength(df: pd.DataFrame, meta: pd.DataFrame, palette: dict, out: Path, summary: pd.DataFrame) -> None:
     """06 - how strongly each unit follows a daily, weekly and annual cycle (STL)."""
     rows = {}
-    for unit, s in tqdm(hourly.items(), total=hourly.shape[1], desc="STL"):
+    for unit, s in tqdm(df.items(), total=df.shape[1], desc="STL"):
         s = observed_span(s)
         daily = s.resample("D").mean().interpolate(limit_area="inside")
         rows[unit] = {
@@ -347,24 +341,24 @@ def compute_seasonal_strength(hourly: pd.DataFrame, meta: pd.DataFrame, palette:
             "strength_weekly": stl_strength(daily, 7),
             "strength_annual": stl_strength(daily, 365) if len(daily) >= 730 else np.nan,
         }
-    strength = pd.DataFrame(rows).T
-    summary[strength.columns] = strength
+    summary = pd.DataFrame(rows).T
 
-    order = strength["strength_daily"].sort_values(ascending=False, na_position="last").index
+    # order = strength["strength_daily"].sort_values(ascending=False, na_position="last").index
     fig = plt.figure(figsize=(16, 14))
     gs = GridSpec(1, 2, figure=fig, width_ratios=[1, 1.4], wspace=0.25)
     ax = heatmap_with_side_bars(fig, gs[0], meta, palette, order, width=10)
     sns.heatmap(
-        strength.loc[order].rename(columns=lambda c: c.replace("strength_", "")), ax=ax, cmap="rocket_r",
+        # strength.loc[order].rename(columns=lambda c: c.replace("strength_", "")), ax=ax, cmap="rocket_r",
+        strength.rename(columns=lambda c: c.replace("strength_", "")), ax=ax, cmap="rocket_r",
         vmin=0, vmax=1, yticklabels=False, cbar_kws={"label": "Seasonal strength", "fraction": 0.08, "pad": 0.03},
     )
     ax.grid(False)
-    ax.set_title("Seasonal strength per unit\n(sorted by daily)", pad=60)
+    ax.set_title("Seasonal strength per unit", pad=60)
 
     ax = fig.add_subplot(gs[1])
     long = strength.reset_index(names="unit").melt(id_vars="unit", var_name="cycle", value_name="strength")
     long["cycle"] = long["cycle"].str.replace("strength_", "")
-    long["Type"] = long["unit"].map(meta["Type"])
+    long[hue] = long["unit"].map(meta["Type"])
     sns.boxplot(data=long, x="cycle", y="strength", hue="Type", palette=palette["Type"], ax=ax, fliersize=0, width=0.6)
     sns.stripplot(data=long, x="cycle", y="strength", hue="Type", palette=palette["Type"], ax=ax, dodge=True, size=2.5, alpha=0.6, legend=False, edgecolor="black", linewidth=0.2)
     ax.set_ylim(0, 1)
@@ -374,12 +368,12 @@ def compute_seasonal_strength(hourly: pd.DataFrame, meta: pd.DataFrame, palette:
     ax.text(0.99, 0.01, "annual needs 2+ years of data", transform=ax.transAxes, ha="right", fontsize="small", color="#555555")
 
     fig.suptitle("STL seasonal strength: daily (24 h), weekly (7 d), annual (365 d)", y=1.0)
-    save(fig, out, "06_seasonal_strength")
+    return fig, summary
 
 
-def calendar(hourly: pd.DataFrame, out: Path) -> None:
+def calendar(df: pd.DataFrame, out: Path) -> plt.Figure:
     """10 - fleet-wide utilisation per day relative to each unit's own average."""
-    daily = hourly.resample("D").mean()
+    daily = df.resample("D").mean()
     fleet = (daily / daily.mean()).median(axis=1).where(daily.notna().sum(axis=1) >= 20)
     fleet.rename("fleet_relative_utilisation").to_csv(out / "fleet_daily_index.csv")
 
@@ -400,18 +394,16 @@ def calendar(hourly: pd.DataFrame, out: Path) -> None:
     fig.colorbar(im, ax=axes[:, 0], fraction=0.015, pad=0.01, label="Fleet median of utilisation / unit's own mean")
     fig.subplots_adjust(top=0.93, hspace=0.4)
     fig.suptitle("Fleet-wide utilisation by day (red = busier than usual, blue = quieter)", y=0.97)
-    save(fig, out, "10_fleet_calendar")
+    return fig
 
 
-def fingerprints(hourly: pd.DataFrame, meta: pd.DataFrame, out: Path, summary: pd.DataFrame) -> None:
+def fingerprints(df: pd.DataFrame, meta: pd.DataFrame, out: Path, summary: pd.DataFrame) -> None:
     """07 - group units by their behaviour. Uses the metrics of the steps that ran before."""
-    if "naive24_rel_mae" not in summary:  # forecastability itself is in grid_impact.py
-        summary["naive24_rel_mae"] = naive24_error(hourly).median() / summary["mean"]
     features = [f for f in FINGERPRINT_FEATURES if f in summary]
     if len(features) < 3:
         print("  skipped: fewer than 3 metrics available (run the other steps first)")
         return
-    idle = hourly.columns[~(hourly.std() > 0)]
+    idle = df.columns[~(df.std() > 0)]
     if len(idle):
         print(f"  excluded (constant readings): {list(idle)}")
     x = summary.drop(index=idle)[features]
@@ -458,8 +450,8 @@ def fingerprints(hourly: pd.DataFrame, meta: pd.DataFrame, out: Path, summary: p
     ax.legend(handles=handles, fontsize="small", loc="best")
 
     ax = fig.add_subplot(gs[1])
-    local = hourly.index.tz_convert("Europe/London")
-    scaled = scale_01(hourly.groupby(local.dayofweek * 24 + local.hour).mean()[units])  # typical week, 168 x units
+    local = df.index.tz_convert("Europe/London")
+    scaled = scale_01(df.groupby(local.dayofweek * 24 + local.hour).mean()[units])  # typical week, 168 x units
     for c in range(k):
         members = units[labels == c]
         ax.plot(scaled[members].mean(axis=1).to_numpy(), color=cluster_colors[c], linewidth=1.5, label=f"cluster {c + 1} (n={len(members)})")
@@ -484,18 +476,18 @@ def fingerprints(hourly: pd.DataFrame, meta: pd.DataFrame, out: Path, summary: p
 # --------------------------------------------------------------------------- main
 
 
-# step name -> function, in the order the steps run; main() fills in each function's parameters by name
-STEPS = {
-    "distribution": distribution,
-    "overview": overview,
-    "typical_week": typical_week,
-    "correlation": correlation,
-    "partial_autocorrelation": partial_autocorrelation,
-    "trend": compute_trend,
-    "seasonal_strength": compute_seasonal_strength,
-    "calendar": calendar,
-    "fingerprints": fingerprints,
-}
+# # step name -> function, in the order the steps run; main() fills in each function's parameters by name
+# STEPS = {
+#     "distribution": distribution,
+#     "overview": overview,
+#     "typical_week": typical_week,
+#     "correlation": correlation,
+#     "partial_autocorrelation": partial_autocorrelation,
+#     "trend": compute_trend,
+#     "seasonal_strength": compute_seasonal_strength,
+#     "calendar": calendar,
+#     "fingerprints": fingerprints,
+# }
 
 
 def parse_args() -> argparse.Namespace:
@@ -503,7 +495,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--config", type=str, default="data/config.yaml")
     parser.add_argument("--data", type=str, default="data/ukpn-data-centre-demand-profiles.parquet")
     parser.add_argument("--output", type=str, default="output/statistics")
-    parser.add_argument("--only", nargs="+", choices=list(STEPS), help="Run only these steps (default: all)")
     parser.add_argument("--max-lag", type=int, default=336, help="Longest partial autocorrelation lag in hours")
     return parser.parse_args()
 
@@ -515,23 +506,26 @@ def main() -> None:
     
     data_file = Path(getattr(cfg, "data_file", args.data))
     df, meta = load_sample_data(data_file, cfg)
-    print(f"Loaded {df.shape[1]} data centres, {len(df)} hourly timestamps ({df.index[0]:%Y-%m-%d} to {df.index[-1]:%Y-%m-%d}).")
+    print(f"Loaded {df.shape[1]} data centres, {len(df)} df timestamps ({df.index[0]:%Y-%m-%d} to {df.index[-1]:%Y-%m-%d}).")
 
     # create output directory and set plotting style
     save_path = Path(args.output)
     save_path.mkdir(parents=True, exist_ok=True)
-    sns.set_theme(style="whitegrid", context="paper", rc=cfg.rc_params)
+    sns.set_theme(style="whitegrid", context="paper", rc=getattr(cfg, "rc_params", None))
 
     summary = pd.DataFrame({"mean": df.mean()})  # per-unit metrics, filled in by the steps
     summary.index.name = "unit"
-    inputs = {"hourly": df, "meta": meta, "palette": build_palette(meta, cfg.colors), "out": save_path, "summary": summary, "max_lag": args.max_lag}
-    for name, step in STEPS.items():
-        if args.only and name not in args.only:
-            continue
-        start = time.time()
-        print(f"[{name}] {step.__doc__}")
-        step(**{parameter: inputs[parameter] for parameter in inspect.signature(step).parameters})
-        print(f"  done in {time.time() - start:.0f}s")
+    # inputs = {"df": df, "meta": meta, "palette": build_palette(meta, cfg), "cfg": cfg, "out": save_path, "summary": summary, "max_lag": args.max_lag}
+    # for name, step in STEPS.items():
+    #     start = time.time()
+    #     print(f"[{name}] {step.__doc__}")
+    #     step(**{parameter: inputs[parameter] for parameter in inspect.signature(step).parameters})
+    #     print(f"  done in {time.time() - start:.0f}s")
+
+    palette = build_palette(meta, cfg)
+    hue = getattr(cfg, "hue", "Type")
+    fig04, stats04 = distribution(df, meta, palette, hue)
+    fig05, stats05 = compute_trend(df, meta, palette, hue)
 
     summary_path = save_path / "unit_summary.csv"
     if args.only and summary_path.exists():  # keep the columns of steps that did not run this time
