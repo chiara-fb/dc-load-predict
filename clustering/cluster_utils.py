@@ -21,19 +21,20 @@ def select_units(
     """Pick the units to analyse: the given list, or, if it is None, all units except those
     with a too short history, that are almost always off, or with many readings above their capacity.
     Parameters:
-        df: half-hourly utilisation (timestamps x units), NaN where there is no reading
+        df: 30-min utilisation (timestamps x units), NaN where there is no reading
         cfg: configuration for unit
         verbose: print the number of units that pass each criterion and their ids
     Returns:
         units: list of units that pass the thresholds, or the given list if it is not None
     """
 
-    if cfg.units is not None: 
+    if getattr(cfg, "units", None) is not None: 
         return cfg.units
 
-    if cfg.years is not None:
+    if getattr(cfg, "years", None) is not None:
         df = df[df.index.year.isin(cfg.years)]
-    
+
+    # selection is applied to 30min data    
     first = df.apply(pd.Series.first_valid_index)
     last = df.apply(pd.Series.last_valid_index)
     
@@ -66,7 +67,7 @@ def select_units(
 def transform_dc_time_series(path: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Read the parquet file.
     Returns:
-        df: half-hourly `hh_utilisation_ratio` (UTC timestamps x units)
+        df: 30-min `hh_utilisation_ratio` (UTC timestamps x units)
         unit_info: "Type" and "Voltage" per unit
     """
     raw = pd.read_parquet(path)
@@ -87,18 +88,18 @@ def transform_dc_time_series(path: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
 def load_sample_data(path: Path, cfg: SimpleNamespace) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Read the parquet file and build the utilisation table of the selected units.
     Parameters:
-        path: parquet file with half-hourly `hh_utilisation_ratio` per data centre
+        path: parquet file with 30-min `hh_utilisation_ratio` per data centre
         cfg: configuration for unit selection
 
     Returns:
-        hourly: hourly (or half-hourly) mean utilisation (UTC timestamps x units), columns
+        hourly: hourly (or 30-min) mean utilisation (UTC timestamps x units), columns
             ordered as cfg.units (or by unit number when selected by the thresholds),
             values above 1 kept as they are
         unit_info: "Type" and "Voltage" per unit
     """
     transformed_df, all_unit_info = transform_dc_time_series(path)
 
-    # selection always runs on the original half-hourly data
+    # selection always runs on the original 30-min data
     selected_units = select_units(transformed_df, cfg)
     df = transformed_df[selected_units]
     unit_info = all_unit_info.loc[selected_units]
