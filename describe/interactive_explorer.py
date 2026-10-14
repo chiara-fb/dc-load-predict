@@ -11,8 +11,8 @@ Remarks:
 
 Run from the repo root and open the printed address in a browser:
 
-    python clustering/interactive_explorer.py
-    python clustering/interactive_explorer.py --data data/other.parquet --port 8060
+    python describe/interactive_explorer.py
+    python describe/interactive_explorer.py --data input/other.parquet --port 8060
 """
 
 from __future__ import annotations
@@ -28,7 +28,8 @@ from dash import Dash, Input, Output, dcc, html
 import yaml
 from plotly.subplots import make_subplots
 
-from cluster_utils import build_palette, load_sample_data
+from describe.utils.plot_utils import build_palette
+from describe.utils.select_utils import load_sample_data
 
 # resampling rule, panel title and line width of each panel, top to bottom
 PANELS = (
@@ -170,8 +171,8 @@ def create_app(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict) -> Dash:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])    
-    parser.add_argument("--config", type=str, default="data/config.yaml")
-    parser.add_argument("--data", type=str, default="data/ukpn-data-centre-demand-profiles.parquet")
+    parser.add_argument("--config", type=str, default="input/config.yaml")
+    parser.add_argument("--data", type=str, default="input/raw/ukpn-data-centre-demand-profiles.parquet")
     parser.add_argument("--port", type=int, default=8050)
     parser.add_argument("--debug", action="store_true", help="Run Dash in debug mode (auto-reload)")
     args = parser.parse_args()
@@ -181,7 +182,6 @@ def main() -> None:
 
     data_file = Path(getattr(cfg, "data_file", args.data))
     df, meta = load_sample_data(data_file, cfg)
-    df.index = df.index.tz_convert("Europe/London")  # daily/weekly/monthly means follow UK local time
     print(f"Loaded {df.shape[1]} data centres, {df.index[0]:%Y-%m-%d} to {df.index[-1]:%Y-%m-%d}.")
     create_app(df, meta, build_palette(meta, cfg)).run(port=args.port, debug=args.debug)
 

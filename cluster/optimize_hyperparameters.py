@@ -23,8 +23,8 @@ from train import Trainer
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
 
-DEFAULT_DATA = Path("data/ukpn-data-centre-demand-profiles.parquet")
-DEFAULT_CONFIG = Path("data/config.yaml")
+DEFAULT_DATA = Path("input/raw/ukpn-data-centre-demand-profiles.parquet")
+DEFAULT_CONFIG = Path("input/config.yaml")
 DEFAULT_OUTPUT = Path("output/hyperparameter_search")
 DEMAND_CUTOFF = pd.Timestamp("2026-05-01 00:00:00")
 

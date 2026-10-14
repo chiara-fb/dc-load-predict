@@ -1,7 +1,7 @@
 """
   * Each model is fitted on one year of hourlydata
   * Units: of those selected in the config (cfg.units, or select_units with the thresholds
-    of cfg.selection; see cluster_utils.config_units), the ones with at least 95% of their
+    of cfg.selection; see select_utils.select_units), the ones with at least 95% of their
     hours in every one of the three years and
     a non-constant series, so all years cluster the same units. 95% instead of 99%
     because fleet-wide gaps alone are about 1.3% of the hours; gaps (up to about 9 days)
@@ -33,8 +33,8 @@ compared with a confusion matrix whose columns are matched to the rows by the
 Hungarian algorithm.
 Run from the repo root:
 
-    python clustering/time_series_clustering.py
-    python clustering/time_series_clustering.py --years 2024 --k-max 6
+    python cluster/time_series_clustering.py
+    python cluster/time_series_clustering.py --years 2024 --k-max 6
 """
 
 from __future__ import annotations
@@ -67,7 +67,8 @@ from scipy.optimize import linear_sum_assignment
 from scipy.spatial.distance import pdist, squareform
 from sklearn.metrics import adjusted_rand_score, normalized_mutual_info_score, silhouette_score
 
-from cluster_utils import build_palette, load_sample_data
+from plot_utils import build_palette
+from select_utils import load_sample_data
 
 HEATMAP_FEATURES = ("mean", "cv", "zero_share", "daily_amp", "weekend_ratio", "acf_24", "acf_168", "trend_change_rel")
 FEATURE_LABELS = {
@@ -456,8 +457,8 @@ def plot_confusion(
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--config", type=str, default="data/config.yaml")
-    parser.add_argument("--data", type=str, default="data/ukpn-data-centre-demand-profiles.parquet")
+    parser.add_argument("--config", type=str, default="input/config.yaml")
+    parser.add_argument("--data", type=str, default="input/raw/ukpn-data-centre-demand-profiles.parquet")
     parser.add_argument("--output", type=str, default="output/custering", help="Directory to write the results to")
     parser.add_argument("--weeks", type=int, default=52, help="Weeks of data per fit")
     parser.add_argument("--min-coverage", type=float, default=0.95, help="Share of hours a unit needs in every year")
@@ -488,7 +489,7 @@ def main() -> None:
     windows, units = prepare_years(df, args.years, args.weeks, args.min_coverage)
     units = pd.Index(units)
     meta = meta.loc[units]
-    palette = build_palette(meta, cfg.colors)
+    palette = build_palette(meta, cfg)
     methods = make_methods(args)
     ks = range(args.k_min, args.k_max + 1)
 

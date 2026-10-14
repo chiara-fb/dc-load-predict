@@ -1,9 +1,14 @@
-data/
+
 output/
 runs/
 .claude/
-
+# venv
 venv/
 .venv/
 
 **/__pycache__/
+
+# remove input data and transformed datasets
+input/raw
+**.parquet
+**.pkl

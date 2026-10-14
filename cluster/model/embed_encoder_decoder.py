@@ -1,6 +1,6 @@
 import torch
 import torch.nn as nn
-from src.model.encoder_decoder import Decoder
+from model.encoder_decoder import Decoder
 
 # EmbedEncoder
 class EmbedEncoder(nn.Module):
