@@ -83,6 +83,7 @@ def distribution(df: pd.DataFrame, meta: pd.DataFrame, palette: dict, hue:str) -
     ax0.set_xticks([])
     ax0.set_ylabel("Utilisation factor")
     ax0.set_title("DC ranked by median utilization factor")
+    ax0.set_ylim(0,1)
     iqr = ax0.get_legend_handles_labels()[0]
     handles = group_legend(palette, hue) + cat_legend + iqr
     ax0.legend(handles=handles, fontsize="small", ncol=2, loc="upper left")
@@ -90,9 +91,11 @@ def distribution(df: pd.DataFrame, meta: pd.DataFrame, palette: dict, hue:str) -
     bins = np.linspace(0, 1, 97)
     for name, color in palette[hue].items():  
         values = df[meta.index[meta[hue] == name]].to_numpy().ravel()
-        density, _ = np.histogram(values[~np.isnan(values)], bins=bins, density=True)
-        ax1.stairs(density, bins, color=color, linewidth=1.6)
-    ax1.set_ylabel("Density")
+        counts, _ = np.histogram(values[~np.isnan(values)], bins=bins)
+        share = counts / counts.sum()
+        ax1.stairs(share, bins, color=color, linewidth=1.6)
+    ax1.set_ylabel("Distribution")
+    ax1.yaxis.set_major_formatter("{x:.1%}")
     ax1.set_title(f"Hourly utilisation factor by DC {hue.lower()}")
     ax1.legend(handles=group_legend(palette, hue))
     fig.tight_layout()
@@ -149,6 +152,7 @@ def correlation(df: pd.DataFrame, meta: pd.DataFrame, palette: dict) -> tuple[pl
     )
     g.ax_heatmap.set_facecolor("#868686")  # NaN cells (diagonal) are not drawn, so they show the background
     g.ax_heatmap.tick_params(labelsize="xx-small")
+    g.ax_heatmap.grid(False)
     g.figure.suptitle("Correlation of hourly time series", y=1.0)
     g.figure.legend(handles=group_legend(palette), loc="upper left", fontsize="small", frameon=False)
     
