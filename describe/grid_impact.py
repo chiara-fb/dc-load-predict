@@ -1,6 +1,7 @@
 """Key metrics on how the data centres affect the electricity grid, per year in cfg.years.
 
-- peakiness: how high, how long and how regular the peaks of each unit are
+- peakiness: daily load factor (daily mean / daily peak)
+- episode_length: longest weekly run of hours more than cfg.peak_threshold above the weekly mean
 - system_correlation: how each unit moves with national demand (NESO)
 - forecastability: error of the "same hour the day before" forecast
 
@@ -23,11 +24,10 @@ import pandas as pd
 import seaborn as sns
 import yaml
 
-from utils.plot_utils import build_palette
+from utils.plot_utils import build_palette, group_legend
 from utils.select_utils import load_sample_data
 
 BASELINE_WINDOW = "7D"   # rolling window of the baseline
-EPISODE_THRESHOLD = 1.10  # an episode is a run of readings more than 10 % above the unit's mean in the year
 ERROR_WINDOW_DAYS = 90    # rolling window of the forecast error
 
 
@@ -44,22 +44,43 @@ def relative_to_baseline(df: pd.DataFrame | pd.Series) -> pd.DataFrame | pd.Seri
 # ------------------------------------------------------------------------ metrics
 
 
-def daily_peak_to_mean(hourly: pd.DataFrame) -> pd.Series:
-    """Height: median over days of (daily maximum / daily mean)."""
+def daily_load_factor(hourly: pd.DataFrame) -> pd.DataFrame:
+    """Height: load factor, daily mean / daily maximum, one value per day between 0 and 1 (1 = flat load)."""
     daily = hourly.resample("D")
-    return (daily.max() / daily.mean()).median()
+    return (daily.mean() / daily.max()).replace([np.inf, -np.inf], np.nan)
 
 
-def episode_hours(load: pd.Series) -> float:
-    """Duration: median length in hours of the runs of readings above EPISODE_THRESHOLD x the mean; 0 if there are none, NaN without data."""
-    if load.isna().all():
-        return np.nan
-    above = (load > EPISODE_THRESHOLD * load.mean()).astype(int)
-    run_id = above.diff().ne(0).cumsum()[above == 1]  # one id per run above the threshold
-    if run_id.empty:
-        return 0.0
-    hours_per_step = (load.index[1] - load.index[0]) / pd.Timedelta("1h")
-    return float(run_id.value_counts().median() * hours_per_step)
+def flag_outliers(val: pd.Series, freq:str="W", threshold:float=1) -> pd.Series:
+    """
+    Compares hourly observations to their period's mean (default: weekly, Mon to Sun).
+    Flags outliers above (1 + threshold) x mean with 1, else 0.
+    """
+    mean = val.groupby(pd.Grouper(freq=freq)).transform("mean")
+    return (val > (1 + threshold) * mean).astype(int)
+
+
+def longest_weekly_episode(val: pd.Series, threshold:float=1) -> pd.Series:
+    """Length in hours of the longest run of consecutive outliers in each week (Mon to Sun),
+    more than threshold above that week's mean.
+    Returns a time series indexed by week, 0 for weeks without outlier hours, NaN for weeks without data."""
+
+    out = flag_outliers(val, freq="W", threshold=threshold)
+
+    week = pd.Series(val.index.to_period("W"), index=val.index)
+    run_id = (out.ne(out.shift()) | week.ne(week.shift())).cumsum()  # new run on a change or a new week
+    run_len = out.groupby(run_id).transform("sum")  # length of the run each reading is in (0 outside runs)
+    hours_per_step = (val.index[1] - val.index[0]) / pd.Timedelta("1h")
+    longest = run_len.groupby(pd.Grouper(freq="W")).max() * hours_per_step
+
+    return longest.where(val.groupby(pd.Grouper(freq="W")).count() > 0)  # NaN for weeks without data
+
+
+def window_corr(load: pd.DataFrame, demand: pd.Series, freq: str) -> pd.DataFrame:
+    """Correlation of each unit's load with national demand within each period of freq ("D" or "W"),
+    one value per period; NaN for periods with less than half of the readings or a constant load."""
+    r = load.groupby(pd.Grouper(freq=freq)).apply(lambda block: block.corrwith(demand.loc[block.index]))
+    n = load.notna().mul(demand.notna(), axis=0).groupby(pd.Grouper(freq=freq)).sum()  # readings per period
+    return r.where(n >= n.max().max() / 2)
 
 
 def autocorr_24h(load: pd.DataFrame) -> pd.Series:
@@ -79,45 +100,63 @@ def naive24_error(hourly: pd.DataFrame) -> pd.DataFrame:
 # -------------------------------------------------------------------------- steps
 
 
-def peakiness(df: pd.DataFrame, meta: pd.DataFrame, palette: dict, hue:str) -> tuple[plt.Figure, pd.DataFrame]:
-    """Height, duration and regularity of the peaks of each unit."""
-    rows = {}
-    for year in sorted(df.index.year.unique()):
-        in_year = df.index.year == year
-        rows[year] = pd.DataFrame({
-            "daily_peak_to_mean": daily_peak_to_mean(df[in_year]),
-            "episode_hours": df[in_year].apply(episode_hours),
-            "acf_24h": autocorr_24h(df[in_year]),
-        })
-    stats = pd.concat(rows, names=["year", "unit"])
-    data = stats.reset_index().join(meta, on="unit")  # adds Type and Voltage for the plot
+def plot_daily_load_factors(df: pd.DataFrame, meta: pd.DataFrame, palette: dict, hue:str) -> tuple[plt.Figure, pd.DataFrame]:
+    """Height of the daily peaks as the load factor (daily mean / daily peak),
+    as a daily time series of the median and IQR per hue category. 1 = flat load, lower = peakier.
+    """
 
-    panels = [
-        ("daily_peak_to_mean", "Height", "Daily peak / daily mean (median over days)"),
-        ("acf_24h", "Regularity", "Autocorrelation of load at 24 h"),
-        ("episode_hours", "Duration", f"Median episode length above {EPISODE_THRESHOLD:.0%} of yearly mean [h]"),
-    ]
-    
-    fig, axes = plt.subplots(1, len(panels), figsize=(6 * len(panels), 6), squeeze=False)
+    height = daily_load_factor(df)
+    stats = pd.concat(
+        {year: height[height.index.year == year].median().rename("daily_load_factor").to_frame()
+         for year in sorted(df.index.year.unique())},
+        names=["year", "unit"],
+    )
 
-    for ax, (column, panel_title, ylabel) in zip(axes[0], panels):
-        sns.boxplot(data, x="year", y=column, hue=hue, palette=palette[hue], ax=ax, 
-                    fliersize=0, width=0.6, legend=False, boxprops={"alpha": 0.4})
-        sns.stripplot(data, x="year", y=column, hue=hue, palette=palette[hue], ax=ax, 
-                      dodge=True, size=3, alpha=0.8, legend=False, edgecolor="white", linewidth=0.3)
-        ax.yaxis.set_major_formatter("{x:g}")
-        ax.set_title(panel_title, loc="left", fontweight="bold")
-        ax.set_xlabel("")
-        ax.set_ylabel(ylabel)
-        
-    fig.suptitle("Peakiness", x=0.01, ha="left")
+    fig, ax = plt.subplots(figsize=(18, 6))
+    for cat, color in palette[hue].items():
+        block = height.loc[:, meta[hue] == cat]
+        ax.fill_between(height.index, block.quantile(0.25, axis=1), block.quantile(0.75, axis=1), color=color, alpha=0.2)
+        ax.plot(height.index, block.median(axis=1), color=color, linewidth=1.6)
+    ax.axhline(1, color="black", linewidth=0.6)
+    ax.set_ylabel("Avg. utilization / Peak utilization")
+    ax.legend(handles=group_legend(palette, hue))
+    ax.set_title("Daily load factor")
+    fig.tight_layout()
+
+    return fig, stats
+
+
+def episode_length(df: pd.DataFrame, meta: pd.DataFrame, palette: dict, hue:str, threshold:float) -> tuple[plt.Figure, pd.DataFrame]:
+    """Duration of the peaks: longest episode of outlier hours in each week,
+    as a weekly time series of every unit (grey) and the mean per hue category (0 for weeks without outlier hours).
+    Per unit and year, the CSV gets the mean over weeks and the 24 h autocorrelation."""
+    duration = df.apply(lambda s: longest_weekly_episode(s, threshold=threshold))
+    stats = pd.concat(
+        {year: pd.DataFrame({
+            "episode_hours": duration[duration.index.year == year].mean(),
+            "acf_24h": autocorr_24h(df[df.index.year == year]),
+        }) for year in sorted(df.index.year.unique())},
+        names=["year", "unit"],
+    )
+
+    fig, ax = plt.subplots(figsize=(18, 6))
+    ax.plot(duration.index, duration, color="#bbbbbb", linewidth=0.4, alpha=0.6)
+    for cat, color in palette[hue].items():
+        ax.plot(duration.index, duration.loc[:, meta[hue] == cat].mean(axis=1), color=color, linewidth=1.6)
+    ax.set_ylabel("Hours")
+    ax.yaxis.set_major_formatter("{x:g}")
+    ax.legend(handles=group_legend(palette, hue))
+    ax.set_title("Longest period of consecutive peak hours* within a week")
+    ax.text(0.01, 0.97, f"* peak hours are more than {1 + threshold:g}x the weekly average",
+            transform=ax.transAxes, ha="left", va="top", fontsize="small")
     fig.tight_layout()
     
     return fig, stats
 
 
 def system_correlation(hourly: pd.DataFrame, demand: pd.Series | None, meta: pd.DataFrame, palette: dict, hue: str) -> tuple[plt.Figure | None, pd.DataFrame | None]:
-    """Correlation of each unit with national demand: short-term (both relative to their baselines) and raw.
+    """Correlation of each unit's load with national demand within each week (Mon to Sun),
+    as a weekly time series of the median and IQR per hue category. Per unit and year, the CSV gets the median over weeks.
     Returns (None, None) when there is no national demand for the period."""
     if demand is None:
         print("  system_correlation skipped: no national demand file (--demand or cfg.demand_file)")
@@ -126,38 +165,66 @@ def system_correlation(hourly: pd.DataFrame, demand: pd.Series | None, meta: pd.
     if demand.isna().all():
         print("  system_correlation skipped: no national demand in cfg.years")
         return None, None
-    relative, demand_relative = relative_to_baseline(hourly), relative_to_baseline(demand)
+    r = window_corr(hourly, demand, "W")
+    rows = {}
+    for year in sorted(hourly.index.year.unique()):
+        if demand[hourly.index.year == year].isna().all():
+            print(f"  {year}: no national demand, skipped")
+            continue
+        rows[year] = r[r.index.year == year].median().rename("r_weekly").to_frame()
+    stats = pd.concat(rows, names=["year", "unit"])
+
+    fig, ax = plt.subplots(figsize=(18, 6))
+    for cat, color in palette[hue].items():
+        block = r.loc[:, meta[hue] == cat]
+        ax.fill_between(r.index, block.quantile(0.25, axis=1), block.quantile(0.75, axis=1), color=color, alpha=0.2)
+        ax.plot(r.index, block.median(axis=1), color=color, linewidth=1.6)
+    ax.axhline(0, color="black", linewidth=0.6)
+    ax.set_ylabel("Correlation of load with demand within each week")
+    ax.legend(handles=group_legend(palette, hue))
+    ax.set_title("Weekly correlation with national demand", loc="left")
+    fig.tight_layout()
+
+    return fig, stats
+
+
+def load_factor_vs_correlation(hourly: pd.DataFrame, demand: pd.Series | None, meta: pd.DataFrame, palette: dict, hue: str) -> tuple[plt.Figure | None, pd.DataFrame | None]:
+    """Scatter of each unit's yearly load factor (yearly mean / yearly peak) against its yearly correlation
+    with national demand (all hours of the year), one panel per year; large dots are the medians per hue category.
+    Returns (None, None) when there is no national demand for the period."""
+    if demand is None:
+        return None, None
+    demand = demand.resample(hourly.index.freq).mean().reindex(hourly.index).interpolate(limit=4)
     rows = {}
     for year in sorted(hourly.index.year.unique()):
         in_year = hourly.index.year == year
         if demand[in_year].isna().all():
-            print(f"  {year}: no national demand, skipped")
             continue
         rows[year] = pd.DataFrame({
-            "r_short": relative[in_year].corrwith(demand_relative[in_year]),
-            "r_raw": hourly[in_year].corrwith(demand[in_year]),
+            "yearly_load_factor": hourly[in_year].mean() / hourly[in_year].max(),
+            "r_yearly": hourly[in_year].corrwith(demand[in_year]),
         })
+    if not rows:
+        return None, None
     stats = pd.concat(rows, names=["year", "unit"])
-    data = stats.reset_index().join(meta, on="unit")  # adds Type and Voltage for the plot
+    data = stats.dropna().reset_index().join(meta, on="unit")
+    years = sorted(data["year"].unique())
+    fig, axes = plt.subplots(1, len(years), figsize=(6 * len(years), 6), sharex=True, sharey=True, squeeze=False)
 
-    panels = [
-        ("r_short", "Short term", "Correlation of load / baseline with demand / baseline"),
-        ("r_raw", "Raw", "Correlation of load with demand"),
-    ]
-
-    fig, axes = plt.subplots(1, len(panels), figsize=(6 * len(panels), 6), squeeze=False)
-
-    for ax, (column, panel_title, ylabel) in zip(axes[0], panels):
-        sns.boxplot(data, x="year", y=column, hue=hue, palette=palette[hue], ax=ax,
-                    fliersize=0, width=0.6, legend=False, boxprops={"alpha": 0.4})
-        sns.stripplot(data, x="year", y=column, hue=hue, palette=palette[hue], ax=ax,
-                      dodge=True, size=3, alpha=0.8, legend=False, edgecolor="white", linewidth=0.3)
+    for ax, year in zip(axes[0], years):
+        block = data[data["year"] == year]
+        sns.scatterplot(block, x="yearly_load_factor", y="r_yearly", hue=hue, palette=palette[hue], ax=ax,
+                        s=25, alpha=0.6, legend=False)
+        medians = block.groupby(hue)[["yearly_load_factor", "r_yearly"]].median()
+        for cat, row in medians.iterrows():
+            ax.scatter(row["yearly_load_factor"], row["r_yearly"], color=palette[hue][cat], s=180, edgecolor="black", linewidth=1.2, zorder=3)
         ax.axhline(0, color="black", linewidth=0.6)
-        ax.set_title(panel_title, loc="left", fontweight="bold")
-        ax.set_xlabel("")
-        ax.set_ylabel(ylabel)
+        ax.set_title(str(year), loc="left", fontweight="bold")
+        ax.set_xlabel("Yearly load factor (yearly mean / yearly peak)")
+        ax.set_ylabel("Yearly correlation with demand")
+    axes[0][-1].legend(handles=group_legend(palette, hue))
 
-    fig.suptitle("Correlation with national demand (NESO)", x=0.01, ha="left")
+    fig.suptitle("Load factor vs. correlation with national demand (large dots: medians)", x=0.01, ha="left")
     fig.tight_layout()
 
     return fig, stats
@@ -231,16 +298,21 @@ def main() -> None:
     hue = getattr(cfg, "hue", "Voltage")
     demand = load_demand(Path(getattr(cfg, "demand_file", args.demand)))
 
-    fig01, s01 = peakiness(df, meta, palette, hue)
-    fig01.savefig(save_path / "01_peakiness.png")
-    fig02, s02 = system_correlation(df, demand, meta, palette, hue)
-    if fig02 is not None:
-        fig02.savefig(save_path / "02_system_correlation.png")
-    fig03, s03 = forecastability(df, meta, palette, hue)
-    fig03.savefig(save_path / "03_forecastability.png")
+    fig01, s01 = plot_daily_load_factors(df, meta, palette, hue)
+    fig01.savefig(save_path / "01_load_factor.png")
+    fig02, s02 = episode_length(df, meta, palette, hue, threshold=getattr(cfg, "peak_threshold", 1))
+    fig02.savefig(save_path / "02_episode_length.png")
+    fig03, s03 = system_correlation(df, demand, meta, palette, hue)
+    if fig03 is not None:
+        fig03.savefig(save_path / "03_system_correlation.png")
+    fig04, s04 = forecastability(df, meta, palette, hue)
+    fig04.savefig(save_path / "04_forecastability.png")
+    fig05, s05 = load_factor_vs_correlation(df, demand, meta, palette, hue)
+    if fig05 is not None:
+        fig05.savefig(save_path / "05_load_factor_vs_correlation.png")
 
     # one row per (year, unit), the columns of every step side by side
-    metrics = pd.concat([s for s in (s01, s02, s03) if s is not None], axis=1)
+    metrics = pd.concat([s for s in (s01, s02, s03, s04, s05) if s is not None], axis=1)
     metrics.join(meta, on="unit").to_csv(save_path / "unit_year_metrics.csv")
     print(f"Results written to {save_path.resolve()}")
 

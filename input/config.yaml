@@ -39,14 +39,11 @@ min_unique_obs: 2           # drop units with 1 constant value for utilization r
 train_split: 0.7
 val_split: 0.15
 
-# ---- plotting (clustering) ----------------------------------------------------
+# ---- plotting ----------------------------------------------------
 # plot_utils.GROUP_COLORS picks indices 0-8 from this list, so keep at least 9 colours
 colors: ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#4a3aa7", "#e34948", "#898781", "#00a3b4"]
-hue: "Voltage"
-# ---- plotting (statistical analysis) -------------------------------------------
-# matplotlib rcParams applied on top of seaborn's whitegrid theme. Smaller text in the
-# plots (legends of all groups, unit ids next to heatmaps) uses relative sizes such as
-# "small" or "xx-small", so it scales with font.size
+hue: "Voltage" # "Voltage"
+peak_threshold: 0.5
 rc_params:
   font.size: 14
   axes.titlesize: 16
