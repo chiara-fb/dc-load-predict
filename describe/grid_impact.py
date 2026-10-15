@@ -116,7 +116,7 @@ def peakiness(df: pd.DataFrame, meta: pd.DataFrame, palette: dict, hue:str) -> t
     return fig, stats
 
 
-def system_correlation(hourly: pd.DataFrame, demand: pd.Series | None, meta: pd.DataFrame, palette: dict) -> tuple[plt.Figure | None, pd.DataFrame | None]:
+def system_correlation(hourly: pd.DataFrame, demand: pd.Series | None, meta: pd.DataFrame, palette: dict, hue: str) -> tuple[plt.Figure | None, pd.DataFrame | None]:
     """Correlation of each unit with national demand: short-term (both relative to their baselines) and raw.
     Returns (None, None) when there is no national demand for the period."""
     if demand is None:
@@ -138,14 +138,28 @@ def system_correlation(hourly: pd.DataFrame, demand: pd.Series | None, meta: pd.
             "r_raw": hourly[in_year].corrwith(demand[in_year]),
         })
     stats = pd.concat(rows, names=["year", "unit"])
+    data = stats.reset_index().join(meta, on="unit")  # adds Type and Voltage for the plot
 
     panels = [
-        ("r_short", "Short term", "Correlation of load / baseline with demand / baseline", "linear"),
-        ("r_raw", "Raw", "Correlation of load with demand", "linear"),
+        ("r_short", "Short term", "Correlation of load / baseline with demand / baseline"),
+        ("r_raw", "Raw", "Correlation of load with demand"),
     ]
-    fig = boxplots_by_year(stats.reset_index().join(meta, on="unit"), panels, palette, "Correlation with national demand (NESO)")
-    for ax in fig.axes:
+
+    fig, axes = plt.subplots(1, len(panels), figsize=(6 * len(panels), 6), squeeze=False)
+
+    for ax, (column, panel_title, ylabel) in zip(axes[0], panels):
+        sns.boxplot(data, x="year", y=column, hue=hue, palette=palette[hue], ax=ax,
+                    fliersize=0, width=0.6, legend=False, boxprops={"alpha": 0.4})
+        sns.stripplot(data, x="year", y=column, hue=hue, palette=palette[hue], ax=ax,
+                      dodge=True, size=3, alpha=0.8, legend=False, edgecolor="white", linewidth=0.3)
         ax.axhline(0, color="black", linewidth=0.6)
+        ax.set_title(panel_title, loc="left", fontweight="bold")
+        ax.set_xlabel("")
+        ax.set_ylabel(ylabel)
+
+    fig.suptitle("Correlation with national demand (NESO)", x=0.01, ha="left")
+    fig.tight_layout()
+
     return fig, stats
 
 
@@ -219,10 +233,9 @@ def main() -> None:
 
     fig01, s01 = peakiness(df, meta, palette, hue)
     fig01.savefig(save_path / "01_peakiness.png")
-    s02 = None  # system_correlation is switched off below
-    # fig02, s02 = system_correlation(df, demand, meta, palette)
-    # if fig02 is not None:
-    #     fig02.savefig(save_path / "02_system_correlation.png")
+    fig02, s02 = system_correlation(df, demand, meta, palette, hue)
+    if fig02 is not None:
+        fig02.savefig(save_path / "02_system_correlation.png")
     fig03, s03 = forecastability(df, meta, palette, hue)
     fig03.savefig(save_path / "03_forecastability.png")
 
