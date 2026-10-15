@@ -90,7 +90,7 @@ def peakiness(df: pd.DataFrame, meta: pd.DataFrame, palette: dict, hue:str) -> t
             "acf_24h": autocorr_24h(df[in_year]),
         })
     stats = pd.concat(rows, names=["year", "unit"])
-    stats = stats.join(meta.reset_index(), on="unit")
+    data = stats.reset_index().join(meta, on="unit")  # adds Type and Voltage for the plot
 
     panels = [
         ("daily_peak_to_mean", "Height", "Daily peak / daily mean (median over days)"),
@@ -101,9 +101,9 @@ def peakiness(df: pd.DataFrame, meta: pd.DataFrame, palette: dict, hue:str) -> t
     fig, axes = plt.subplots(1, len(panels), figsize=(6 * len(panels), 6), squeeze=False)
 
     for ax, (column, panel_title, ylabel) in zip(axes[0], panels):
-        sns.boxplot(stats, x="year", y=column, hue=hue, palette=palette[hue], ax=ax, 
+        sns.boxplot(data, x="year", y=column, hue=hue, palette=palette[hue], ax=ax, 
                     fliersize=0, width=0.6, legend=False, boxprops={"alpha": 0.4})
-        sns.stripplot(stats, x="year", y=column, hue=hue, palette=palette[hue], ax=ax, 
+        sns.stripplot(data, x="year", y=column, hue=hue, palette=palette[hue], ax=ax, 
                       dodge=True, size=3, alpha=0.8, legend=False, edgecolor="white", linewidth=0.3)
         ax.yaxis.set_major_formatter("{x:g}")
         ax.set_title(panel_title, loc="left", fontweight="bold")
@@ -219,6 +219,7 @@ def main() -> None:
 
     fig01, s01 = peakiness(df, meta, palette, hue)
     fig01.savefig(save_path / "01_peakiness.png")
+    s02 = None  # system_correlation is switched off below
     # fig02, s02 = system_correlation(df, demand, meta, palette)
     # if fig02 is not None:
     #     fig02.savefig(save_path / "02_system_correlation.png")
