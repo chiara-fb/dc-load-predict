@@ -191,10 +191,7 @@ def system_correlation(hourly: pd.DataFrame, demand: pd.Series | None, meta: pd.
 def load_factor_vs_correlation(hourly: pd.DataFrame, demand: pd.Series | None, meta: pd.DataFrame, palette: dict, hue: str) -> tuple[plt.Figure | None, pd.DataFrame | None]:
     """Scatter of each unit's yearly load factor (yearly mean / yearly peak) against its yearly correlation
     with national demand (all hours of the year), one panel per year; large dots are the medians per hue category.
-    Returns (None, None) when there is no national demand for the period."""
-    if demand is None:
-        return None, None
-    demand = demand.resample(hourly.index.freq).mean().reindex(hourly.index).interpolate(limit=4)
+    demand = demand.resample(hourly.index.freq).mean().reindex(hourly.index).interpolate(limit=4)"""
     rows = {}
     for year in sorted(hourly.index.year.unique()):
         in_year = hourly.index.year == year
@@ -220,11 +217,9 @@ def load_factor_vs_correlation(hourly: pd.DataFrame, demand: pd.Series | None, m
             ax.scatter(row["yearly_load_factor"], row["r_yearly"], color=palette[hue][cat], s=180, edgecolor="black", linewidth=1.2, zorder=3)
         ax.axhline(0, color="black", linewidth=0.6)
         ax.set_title(str(year), loc="left", fontweight="bold")
-        ax.set_xlabel("Yearly load factor (yearly mean / yearly peak)")
-        ax.set_ylabel("Yearly correlation with demand")
+        ax.set_xlabel("Load factor")
+        ax.set_ylabel("Correlation with demand")
     axes[0][-1].legend(handles=group_legend(palette, hue))
-
-    fig.suptitle("Load factor vs. correlation with national demand (large dots: medians)", x=0.01, ha="left")
     fig.tight_layout()
 
     return fig, stats
