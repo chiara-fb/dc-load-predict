@@ -27,26 +27,10 @@ import yaml
 from utils.plot_utils import build_palette, group_legend
 from utils.select_utils import load_sample_data
 
-BASELINE_WINDOW = "7D"   # rolling window of the baseline
-ERROR_WINDOW_DAYS = 90    # rolling window of the forecast error
 
-
-# ------------------------------------------------------------------------ helpers
-
-
-def relative_to_baseline(df: pd.DataFrame | pd.Series) -> pd.DataFrame | pd.Series:
-    """Divide every series by its rolling median over BASELINE_WINDOW (at least 3 days of data)."""
-    per_day = int(pd.Timedelta("1D") / (df.index[1] - df.index[0]))  # readings per day
-    baseline = df.rolling(BASELINE_WINDOW, min_periods=3 * per_day).median()
-    return (df / baseline).replace([np.inf, -np.inf], np.nan)
-
-
-# ------------------------------------------------------------------------ metrics
-
-
-def daily_load_factor(hourly: pd.DataFrame) -> pd.DataFrame:
+def daily_load_factor(df: pd.DataFrame) -> pd.DataFrame:
     """Height: load factor, daily mean / daily maximum, one value per day between 0 and 1 (1 = flat load)."""
-    daily = hourly.resample("D")
+    daily = df.resample("D")
     return (daily.mean() / daily.max()).replace([np.inf, -np.inf], np.nan)
 
 
@@ -89,12 +73,10 @@ def autocorr_24h(load: pd.DataFrame) -> pd.Series:
     return load.apply(lambda s: s.autocorr(lag))
 
 
-def naive24_error(hourly: pd.DataFrame) -> pd.DataFrame:
-    """Absolute error of the "same hour the day before" forecast, as a rolling mean over ERROR_WINDOW_DAYS, one value per day."""
-    per_day = int(pd.Timedelta("1D") / (hourly.index[1] - hourly.index[0]))  # readings per day
-    error = (hourly - hourly.shift(per_day)).abs()
-    window = ERROR_WINDOW_DAYS * per_day
-    return error.rolling(window, min_periods=window // 2).mean().resample("D").last()
+def naive24_mae(df: pd.DataFrame) -> pd.DataFrame:
+    """Absolute error of the "same hour the day before" forecast, one value per reading."""
+    per_day = int(pd.Timedelta("1D") / (df.index[1] - df.index[0]))  # readings per day
+    return (df - df.shift(per_day)).abs()
 
 
 # -------------------------------------------------------------------------- steps
@@ -154,17 +136,10 @@ def episode_length(df: pd.DataFrame, meta: pd.DataFrame, palette: dict, hue:str,
     return fig, stats
 
 
-def system_correlation(hourly: pd.DataFrame, demand: pd.Series | None, meta: pd.DataFrame, palette: dict, hue: str) -> tuple[plt.Figure | None, pd.DataFrame | None]:
+def system_correlation(hourly: pd.DataFrame, demand: pd.Series, meta: pd.DataFrame, palette: dict, hue: str) -> tuple[plt.Figure, pd.DataFrame]:
     """Correlation of each unit's load with national demand within each week (Mon to Sun),
-    as a weekly time series of the median and IQR per hue category. Per unit and year, the CSV gets the median over weeks.
-    Returns (None, None) when there is no national demand for the period."""
-    if demand is None:
-        print("  system_correlation skipped: no national demand file (--demand or cfg.demand_file)")
-        return None, None
-    demand = demand.resample(hourly.index.freq).mean().reindex(hourly.index).interpolate(limit=4)
-    if demand.isna().all():
-        print("  system_correlation skipped: no national demand in cfg.years")
-        return None, None
+    as a weekly time series of the median and IQR per hue category. Per unit and year, the CSV gets the median over weeks."""
+
     r = window_corr(hourly, demand, "W")
     rows = {}
     for year in sorted(hourly.index.year.unique()):
@@ -182,16 +157,18 @@ def system_correlation(hourly: pd.DataFrame, demand: pd.Series | None, meta: pd.
     ax.axhline(0, color="black", linewidth=0.6)
     ax.set_ylabel("Correlation of load with demand within each week")
     ax.legend(handles=group_legend(palette, hue))
-    ax.set_title("Weekly correlation with national demand", loc="left")
+    ax.set_title("Weekly correlation with national demand")
     fig.tight_layout()
 
     return fig, stats
 
 
-def load_factor_vs_correlation(hourly: pd.DataFrame, demand: pd.Series | None, meta: pd.DataFrame, palette: dict, hue: str) -> tuple[plt.Figure | None, pd.DataFrame | None]:
+def load_factor_vs_correlation(hourly: pd.DataFrame, demand: pd.Series, meta: pd.DataFrame, palette: dict, hue: str) -> tuple[plt.Figure, pd.DataFrame]:
     """Scatter of each unit's yearly load factor (yearly mean / yearly peak) against its yearly correlation
     with national demand (all hours of the year), one panel per year; large dots are the medians per hue category.
-    demand = demand.resample(hourly.index.freq).mean().reindex(hourly.index).interpolate(limit=4)"""
+    Returns (None, None) when there is no national demand for the period."""
+
+    demand = demand.resample(hourly.index.freq).mean().reindex(hourly.index).interpolate(limit=4)
     rows = {}
     for year in sorted(hourly.index.year.unique()):
         in_year = hourly.index.year == year
@@ -201,8 +178,7 @@ def load_factor_vs_correlation(hourly: pd.DataFrame, demand: pd.Series | None, m
             "yearly_load_factor": hourly[in_year].mean() / hourly[in_year].max(),
             "r_yearly": hourly[in_year].corrwith(demand[in_year]),
         })
-    if not rows:
-        return None, None
+
     stats = pd.concat(rows, names=["year", "unit"])
     data = stats.dropna().reset_index().join(meta, on="unit")
     years = sorted(data["year"].unique())
@@ -216,7 +192,7 @@ def load_factor_vs_correlation(hourly: pd.DataFrame, demand: pd.Series | None, m
         for cat, row in medians.iterrows():
             ax.scatter(row["yearly_load_factor"], row["r_yearly"], color=palette[hue][cat], s=180, edgecolor="black", linewidth=1.2, zorder=3)
         ax.axhline(0, color="black", linewidth=0.6)
-        ax.set_title(str(year), loc="left", fontweight="bold")
+        ax.set_title(str(year), fontweight="bold")
         ax.set_xlabel("Load factor")
         ax.set_ylabel("Correlation with demand")
     axes[0][-1].legend(handles=group_legend(palette, hue))
@@ -225,34 +201,30 @@ def load_factor_vs_correlation(hourly: pd.DataFrame, demand: pd.Series | None, m
     return fig, stats
 
 
-def forecastability(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, hue:str) -> tuple[plt.Figure, pd.DataFrame]:
-    """Error of the "same hour the day before" forecast (a baseline for the model), as a rolling mean over 3 months."""
-    rolling = naive24_error(hourly)
-    rows = {}
-    for year in sorted(rolling.index.year.unique()):
-        median = rolling[rolling.index.year == year].median()
-        rows[year] = pd.DataFrame({
-            "naive24_mae": median,
-            "naive24_rel_mae": median / hourly[hourly.index.year == year].mean(),
-        })
-    stats = pd.concat(rows, names=["year", "unit"])
+def forecastability(df: pd.DataFrame, meta: pd.DataFrame, palette: dict, hue:str) -> tuple[plt.Figure, pd.DataFrame]:
+    """Error of the "same hour the day before" forecast (a baseline for the model): mean absolute error of each unit
+    by hour of the day, as the median and IQR per hue category. Per unit and year, the CSV gets the MAE."""
+    error = naive24_mae(df)
+    by_hour = error.groupby(error.index.hour).mean()  # one row per hour of the day, one column per unit
+    stats = pd.concat(
+        {year: error[error.index.year == year].mean().rename("naive24_mae").to_frame()
+         for year in sorted(df.index.year.unique())},
+        names=["year", "unit"],
+    )
 
-    fig, (ax0, ax1) = plt.subplots(1, 2, figsize=(18, 7.5), gridspec_kw={"width_ratios": [1, 1.2]})
-    error = stats.reset_index().join(meta, on="unit")
-    sns.boxplot(data=error, x="year", y="naive24_mae", hue=hue, palette=palette[hue], ax=ax0, fliersize=0, width=0.6, legend=False, boxprops={"alpha": 0.4})
-    sns.stripplot(data=error, x="year", y="naive24_mae", hue=hue, palette=palette[hue], ax=ax0, dodge=True, size=3, legend=False)
-    ax0.set_xlabel("")
-    ax0.set_ylabel(f"Median of the {ERROR_WINDOW_DAYS}-day rolling MAE")
-    ax0.set_title("Error per data centre")
-
+    fig, ax = plt.subplots(figsize=(12, 6))
     for cat, color in palette[hue].items():
-        block = rolling[meta.index[meta[hue] == cat]]
-        ax1.fill_between(rolling.index, block.quantile(0.25, axis=1), block.quantile(0.75, axis=1), color=color, alpha=0.2)
-        ax1.plot(rolling.index, block.median(axis=1), color=color, linewidth=1.8)
-    ax1.set_ylabel(f"{ERROR_WINDOW_DAYS}-day rolling MAE")
-    ax1.set_title("Error over time")
-    fig.suptitle('"Same hour the day before" forecast', y=1.02)
+        block = by_hour.loc[:, meta[hue] == cat]
+        ax.fill_between(by_hour.index, block.quantile(0.25, axis=1), block.quantile(0.75, axis=1), color=color, alpha=0.2)
+        ax.plot(by_hour.index, block.median(axis=1), color=color, linewidth=1.6, marker="o", markersize=4)
+    ax.set_xticks(range(0, 24, 2))
+    ax.set_xlim(0, 23)
+    ax.set_xlabel("Hour of the day")
+    ax.set_ylabel("Mean absolute error (utilisation)")
+    ax.legend(handles=group_legend(palette, hue))
+    ax.set_title('Error of the "same hour the day before" forecast')
     fig.tight_layout()
+
     return fig, stats
 
 
@@ -298,13 +270,11 @@ def main() -> None:
     fig02, s02 = episode_length(df, meta, palette, hue, threshold=getattr(cfg, "peak_threshold", 1))
     fig02.savefig(save_path / "02_episode_length.png")
     fig03, s03 = system_correlation(df, demand, meta, palette, hue)
-    if fig03 is not None:
-        fig03.savefig(save_path / "03_system_correlation.png")
+    fig03.savefig(save_path / "03_system_correlation.png")
     fig04, s04 = forecastability(df, meta, palette, hue)
     fig04.savefig(save_path / "04_forecastability.png")
     fig05, s05 = load_factor_vs_correlation(df, demand, meta, palette, hue)
-    if fig05 is not None:
-        fig05.savefig(save_path / "05_load_factor_vs_correlation.png")
+    fig05.savefig(save_path / "05_load_factor_vs_correlation.png")
 
     # one row per (year, unit), the columns of every step side by side
     metrics = pd.concat([s for s in (s01, s02, s03, s04, s05) if s is not None], axis=1)

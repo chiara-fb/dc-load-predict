@@ -28,8 +28,8 @@ from dash import Dash, Input, Output, dcc, html
 import yaml
 from plotly.subplots import make_subplots
 
-from describe.utils.plot_utils import build_palette
-from describe.utils.select_utils import load_sample_data
+from utils.plot_utils import build_palette
+from utils.select_utils import load_sample_data
 
 # resampling rule, panel title and line width of each panel, top to bottom
 PANELS = (
