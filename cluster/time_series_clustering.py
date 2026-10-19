@@ -1,7 +1,7 @@
 """
   * Each model is fitted on one year of hourlydata
   * Units: of those selected in the config (cfg.units, or select_units with the thresholds
-    of cfg.selection; see select_utils.select_units), the ones with at least 95% of their
+    of cfg.selection; see utils.select.select_units), the ones with at least 95% of their
     hours in every one of the three years and
     a non-constant series, so all years cluster the same units. 95% instead of 99%
     because fleet-wide gaps alone are about 1.3% of the hours; gaps (up to about 9 days)
@@ -67,8 +67,8 @@ from scipy.optimize import linear_sum_assignment
 from scipy.spatial.distance import pdist, squareform
 from sklearn.metrics import adjusted_rand_score, normalized_mutual_info_score, silhouette_score
 
-from plot_utils import build_palette
-from select_utils import load_sample_data
+from utils.plot import build_palette
+from utils.select import load_sample_data
 
 HEATMAP_FEATURES = ("mean", "cv", "zero_share", "daily_amp", "weekend_ratio", "acf_24", "acf_168", "trend_change_rel")
 FEATURE_LABELS = {

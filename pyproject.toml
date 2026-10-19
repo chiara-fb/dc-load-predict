@@ -1,0 +1,12 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dc-load-predict"
+version = "0.1.0"
+requires-python = ">=3.12"
+
+# install once with `pip install -e .` so utils/ and cluster/ can be imported from any script
+[tool.setuptools.packages.find]
+include = ["utils*", "cluster*"]

@@ -21,8 +21,8 @@ from matplotlib.gridspec import GridSpec
 from statsmodels.tsa.seasonal import STL
 from tqdm import tqdm
 
-from describe.utils.plot_utils import build_palette, heatmap_with_side_bars
-from describe.utils.select_utils import load_sample_data
+from utils.plot import build_palette, heatmap_with_side_bars
+from utils.select import load_sample_data
 
 
 def stl_strength(values: pd.Series, period: int) -> float:

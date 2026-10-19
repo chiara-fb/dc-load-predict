@@ -24,8 +24,8 @@ import pandas as pd
 import seaborn as sns
 import yaml
 
-from utils.plot_utils import build_palette, group_legend
-from utils.select_utils import load_sample_data
+from utils.plot import build_palette, group_legend
+from utils.select import load_sample_data
 
 
 def daily_load_factor(df: pd.DataFrame) -> pd.DataFrame:

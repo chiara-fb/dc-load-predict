@@ -15,10 +15,10 @@ import pandas as pd
 import torch
 import yaml
 from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
-
-from model.encoder_embed_decoder import EncoderEmbedDecoder
-from utils.data_utils import TensorDataset, train_val_test_split
-from train import Trainer
+from cluster.model.embed_encoder_decoder import EmbedEncoderDecoder
+# from model.encoder_embed_decoder import EncoderEmbedDecoder
+from utils.data import TensorDataset, train_val_test_split
+from cluster.trainer import Trainer
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)

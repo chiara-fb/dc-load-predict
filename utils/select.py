@@ -2,7 +2,7 @@
 
 Run directly to print the units picked by select_units:
 
-    python describe/select_utils.py
+    python -m utils.select
 """
 
 from __future__ import annotations
@@ -35,9 +35,9 @@ def select_units(
     if cfg.years is not None:
         df = df[df.index.year.isin(cfg.years)]
 
-    # selection is applied to 30min data
-    first = df.apply(pd.Series.first_valid_index)
-    last = df.apply(pd.Series.last_valid_index)
+    # selection is applied to 30min data, removing zero-leading and trailing values too
+    first = df.apply(lambda s: s.where(s != 0).first_valid_index())
+    last = df.apply(lambda s: s.where(s != 0).last_valid_index())
 
     selection = pd.DataFrame({
         "min_history_days": (pd.to_datetime(last) - pd.to_datetime(first)).dt.total_seconds() / 86400,
@@ -113,6 +113,12 @@ def load_sample_data(path: Path, cfg: SimpleNamespace) -> tuple[pd.DataFrame, pd
 
     if getattr(cfg, "years", None) is not None:
         df = df[df.index.year.isin(cfg.years)]
+
+    # transform leading and trailing zeros into NaNs
+    nonzero = df.ne(0) & df.notna()
+    leading = ~nonzero.cummax()
+    trailing = ~nonzero[::-1].cummax()[::-1]
+    df = df.mask((leading | trailing) & df.eq(0))
 
     return df, unit_info
 

@@ -1,6 +1,7 @@
 aeon
 chronos-forecasting
 dash
+holidays
 matplotlib
 optuna
 numba

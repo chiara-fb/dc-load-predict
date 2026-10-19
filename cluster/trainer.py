@@ -9,9 +9,10 @@ from torch.utils.data import Dataset
 from types import SimpleNamespace
 import yaml
 from torchmetrics.regression import MeanAbsoluteError, R2Score
-from utils.train_utils import *
-from utils.data_utils import TensorDataset, train_val_test_split
-from model.encoder_decoder import EncoderDecoder
+from utils.train import *
+from utils.data import TensorDataset, train_val_test_split
+# from cluster.model.encoder_decoder import EncoderDecoder
+from cluster.model.embed_encoder_decoder import EmbedEncoderDecoder
 from matplotlib import pyplot as plt
 import pandas as pd
 import seaborn as sns
@@ -223,7 +224,7 @@ def main() -> None:
     assert len(train_dataset) > 0
     assert len(val_dataset) > 0
 
-    model = EncoderDecoder(cfg).to_device(device)
+    model = EmbedEncoderDecoder(cfg).to_device(device)
     trainer = Trainer(
         model=model,
         cfg=cfg,

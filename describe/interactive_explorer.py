@@ -18,18 +18,22 @@ Run from the repo root and open the printed address in a browser:
 from __future__ import annotations
 
 import argparse
+import base64
+import io
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
-from dash import Dash, Input, Output, dcc, html
+from dash import Dash, Input, Output, Patch, dcc, html
 import yaml
+from PIL import Image
+from plotly.colors import sample_colorscale, unlabel_rgb
 from plotly.subplots import make_subplots
 
-from utils.plot_utils import build_palette
-from utils.select_utils import load_sample_data
+from utils.plot import build_palette
+from utils.select import load_sample_data
 
 # resampling rule, panel title and line width of each panel, top to bottom
 PANELS = (
@@ -40,6 +44,7 @@ PANELS = (
 )
 VIEWS = {"unit": "Single data centre", "Type": "Average by data centre type", "Voltage": "Average by voltage level"}
 INK, MUTED, GRID, SURFACE = "#0b0b0b", "#898781", "#e1e0d9", "#fcfcfb"
+TMAX_COLORSCALE = "RdBu_r"  # blue (cold) to red (hot)
 WEEK = 168
 DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
@@ -62,8 +67,48 @@ def band_polygons(lower: pd.Series, upper: pd.Series) -> tuple[list, list]:
     return xs, ys
 
 
-def build_figure(series: dict[str, pd.Series], colors: dict[str, str], title: str) -> go.Figure:
-    """Three stacked panels (hourly, daily, monthly) of every series, sharing the x axis."""
+def load_tmax(path: Path) -> pd.Series | None:
+    """Daily maximum temperature (°C) from a Meteostat daily CSV, indexed by UK local midnight; None if the file is missing."""
+    if not path.exists():
+        return None
+    tmax = pd.read_csv(path, parse_dates=["date"], index_col="date")["tmax"].dropna()
+    tmax.index = tmax.index.tz_localize("Europe/London")
+    return tmax
+
+
+def tmax_background(tmax: pd.Series) -> dict:
+    """Layout settings that colour the background of every panel by the daily maximum temperature:
+    one image per panel (one pixel per hour, transparent on days without data), the colour axis and
+    an invisible trace that carries its colorbar. Built once; the images never change with the selection."""
+    days = pd.date_range(tmax.index[0], tmax.index[-1], freq="D")
+    tmax = tmax.reindex(days)
+    cmin, cmax = tmax.min(), tmax.max()
+    rgb = sample_colorscale(TMAX_COLORSCALE, ((tmax.fillna(cmin) - cmin) / (cmax - cmin)).tolist())
+    pixels = np.zeros((1, len(days), 4), dtype=np.uint8)
+    pixels[0, :, :3] = [unlabel_rgb(c) for c in rgb]
+    pixels[0, :, 3] = np.where(tmax.notna(), 255, 0)
+    png = io.BytesIO()
+    Image.fromarray(np.repeat(pixels, 24, axis=1)).save(png, format="PNG")  # 24 px a day keeps day edges sharp when zoomed in
+    source = "data:image/png;base64," + base64.b64encode(png.getvalue()).decode()
+
+    # x in local wall time, like the series (plotly ignores the UTC offset), so each day is exactly 24 h wide
+    images = [
+        {"source": source, "xref": f"x{row if row > 1 else ''}", "yref": f"y{row if row > 1 else ''} domain",
+         "x": f"{days[0]:%Y-%m-%d}", "y": 1, "sizex": len(days) * 86_400_000, "sizey": 1,
+         "xanchor": "left", "yanchor": "top", "sizing": "stretch", "opacity": 0.35, "layer": "below"}
+        for row in range(1, len(PANELS) + 1)
+    ]
+    coloraxis = {"colorscale": TMAX_COLORSCALE, "cmin": cmin, "cmax": cmax,
+                 "colorbar": {"title": {"text": "Max daily temperature (°C)", "side": "right"},
+                              "thickness": 12, "len": 0.5, "y": 1, "yanchor": "top"}}
+    colorbar = go.Scatter(x=[None], y=[None], mode="markers", marker={"coloraxis": "coloraxis", "color": [cmin]},
+                          showlegend=False, hoverinfo="skip")
+    return {"images": images, "coloraxis": coloraxis, "colorbar": colorbar}
+
+
+def build_figure(series: dict[str, pd.Series], colors: dict[str, str], title: str, background: dict | None = None) -> go.Figure:
+    """Three stacked panels (hourly, daily, monthly) of every series, sharing the x axis,
+    on the temperature background from tmax_background when `background` is given."""
     fig = make_subplots(
         rows=len(PANELS), cols=1, shared_xaxes=True, vertical_spacing=0.05,
         subplot_titles=[panel_title for _, panel_title, _ in PANELS],
@@ -104,12 +149,15 @@ def build_figure(series: dict[str, pd.Series], colors: dict[str, str], title: st
         legend={"orientation": "h", "yanchor": "bottom", "y": 1.03, "xanchor": "right", "x": 1},
         margin={"l": 70, "r": 20, "t": 90, "b": 40},
     )
+    if background is not None:
+        fig.add_trace(background["colorbar"], row=1, col=1)
+        fig.update_layout(images=background["images"], coloraxis=background["coloraxis"], margin={"r": 90})
     fig.update_xaxes(gridcolor=GRID, linecolor=MUTED, tickfont={"color": MUTED})
     fig.update_yaxes(gridcolor=GRID, linecolor=MUTED, tickfont={"color": MUTED}, rangemode="tozero")
     return fig
 
 
-def group_figure(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, column: str) -> go.Figure:
+def group_figure(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, column: str, background: dict | None = None) -> go.Figure:
     """Mean over the data centres of each label of `column` (NaNs filled with 0), one line per label."""
     labels = sorted(meta[column].unique())
     counts = meta[column].value_counts()
@@ -117,15 +165,24 @@ def group_figure(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, column
     names = {label: f"{label} (n={counts[label]})" for label in labels}
     series = {names[label]: means[label] for label in labels}
     colors = {names[label]: palette[column][label] for label in labels}
-    return build_figure(series, colors, f"Mean utilisation by {'data centre type' if column == 'Type' else 'voltage level'}")
+    return build_figure(series, colors, f"Mean utilisation by {'data centre type' if column == 'Type' else 'voltage level'}", background)
 
 
 def unit_label(unit: int, meta: pd.DataFrame) -> str:
     return f"Data centre {unit} - {meta.loc[unit, 'Type']}, {meta.loc[unit, 'Voltage']}"
 
 
-def create_app(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict) -> Dash:
-    group_figures = {column: group_figure(hourly, meta, palette, column) for column in ("Type", "Voltage")}
+def create_app(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, tmax: pd.Series | None = None) -> Dash:
+    background = None
+    if tmax is not None:
+        tmax = tmax[hourly.index[0].floor("D"):hourly.index[-1]]
+        background = tmax_background(tmax) if len(tmax) else None
+
+    def unit_figure(unit: int) -> go.Figure:
+        name = unit_label(unit, meta)
+        return build_figure({name: hourly[unit]}, {name: palette["Type"][meta.loc[unit, "Type"]]}, name, background)
+
+    group_figures = {column: group_figure(hourly, meta, palette, column, background) for column in ("Type", "Voltage")}
 
     app = Dash(__name__, title="Data centre explorer")
     control = {"display": "flex", "flexDirection": "column", "gap": "4px"}
@@ -151,7 +208,7 @@ def create_app(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict) -> Dash:
                     ]),
                 ],
             ),
-            dcc.Loading(dcc.Graph(id="figure", config={"displaylogo": False})),
+            dcc.Loading(dcc.Graph(id="figure", figure=unit_figure(int(meta.index[0])), config={"displaylogo": False})),
         ],
     )
 
@@ -159,12 +216,16 @@ def create_app(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict) -> Dash:
     def toggle_unit(view: str) -> bool:
         return view != "unit"
 
-    @app.callback(Output("figure", "figure"), Input("view", "value"), Input("unit", "value"))
-    def update(view: str, unit: int) -> go.Figure:
-        if view != "unit":
-            return group_figures[view]
-        name = unit_label(unit, meta)
-        return build_figure({name: hourly[unit]}, {name: palette["Type"][meta.loc[unit, "Type"]]}, name)
+    # the page starts with the full figure; a new selection only sends its traces, title and legend,
+    # so the background images and the rest of the layout stay in the browser as they are
+    @app.callback(Output("figure", "figure"), Input("view", "value"), Input("unit", "value"), prevent_initial_call=True)
+    def update(view: str, unit: int) -> Patch:
+        fig = group_figures[view] if view != "unit" else unit_figure(unit)
+        patched = Patch()
+        patched["data"] = fig.to_plotly_json()["data"]
+        patched["layout"]["title"]["text"] = fig.layout.title.text
+        patched["layout"]["showlegend"] = fig.layout.showlegend
+        return patched
 
     return app
 
@@ -173,6 +234,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])    
     parser.add_argument("--config", type=str, default="input/config.yaml")
     parser.add_argument("--data", type=str, default="input/raw/ukpn-data-centre-demand-profiles.parquet")
+    parser.add_argument("--weather", type=str, default="input/raw/london_weather_centre.csv", help="Meteostat daily CSV")
     parser.add_argument("--port", type=int, default=8050)
     parser.add_argument("--debug", action="store_true", help="Run Dash in debug mode (auto-reload)")
     args = parser.parse_args()
@@ -183,7 +245,10 @@ def main() -> None:
     data_file = Path(getattr(cfg, "data_file", args.data))
     df, meta = load_sample_data(data_file, cfg)
     print(f"Loaded {df.shape[1]} data centres, {df.index[0]:%Y-%m-%d} to {df.index[-1]:%Y-%m-%d}.")
-    create_app(df, meta, build_palette(meta, cfg)).run(port=args.port, debug=args.debug)
+    tmax = load_tmax(Path(args.weather))
+    if tmax is None:
+        print(f"No weather file at {args.weather}, plotting without the tmax background.")
+    create_app(df, meta, build_palette(meta, cfg), tmax).run(port=args.port, debug=args.debug)
 
 
 if __name__ == "__main__":

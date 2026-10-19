@@ -38,21 +38,3 @@ def plot_mae_loss(test_dict:dict, cfg:SimpleNamespace) -> tuple[plt.Figure, pd.S
     ax0.set_title("Average MAE loss")
     ax1.set_title("Hours in the test dataset")
     return fig, avg_loss, sample_size
-
-def make_synthetic_demand(num_units: int, num_hours: int, seed: int = 0) -> pd.DataFrame:
-    """Build a fake per-unit hourly demand table shaped like the real
-    pivoted `uk_demand` table (uk_df.pivot_table(...) output).
-    Parameters:
-        num_units: number of synthetic data-centre units (columns)
-        num_hours: number of hourly timestamps (rows)
-        seed: seed for the random utilisation ratios
-    Returns:
-        demand: DataFrame indexed by "timestamp", columns named
-            "anonymised_data_centre_name", matching what
-            train_val_test_split expects
-    """
-    rng = np.random.default_rng(seed)
-    timestamps = pd.date_range("2025-01-01", periods=num_hours, freq="h", name="timestamp")
-    units = pd.Index(range(1, num_units + 1), name="anonymised_data_centre_name")
-    values = rng.uniform(0.0, 1.0, size=(num_hours, num_units))
-    return pd.DataFrame(values, index=timestamps, columns=units)

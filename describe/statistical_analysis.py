@@ -6,7 +6,7 @@ the full calendar years in cfg.years. Plot styling comes from cfg.rc_params. Eac
 a "step" that writes one multi-panel figure (and CSVs) to --output; per-unit
 metrics are collected in unit_summary.csv. Run from the repo root:
 
-    python clustering/statistical_analysis.py
+    python describe/statistical_analysis.py
 """
 
 from __future__ import annotations
@@ -26,8 +26,8 @@ from matplotlib.gridspec import GridSpec
 from scipy.cluster.hierarchy import linkage
 from scipy.spatial.distance import squareform
 from statsmodels.tsa.stattools import acf, levinson_durbin
-from utils.plot_utils import build_palette, group_legend, heatmap_with_side_bars
-from utils.select_utils import load_sample_data
+from utils.plot import build_palette, group_legend, heatmap_with_side_bars
+from utils.select import load_sample_data
 
 
 
