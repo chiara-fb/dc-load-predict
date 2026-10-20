@@ -24,8 +24,8 @@ import pandas as pd
 import seaborn as sns
 import yaml
 
-from utils.plot import build_palette, group_legend
-from utils.select import load_sample_data
+from shared.plot import build_palette, group_legend
+from shared.select import load_sample_data
 
 
 def daily_load_factor(df: pd.DataFrame) -> pd.DataFrame:
@@ -50,7 +50,7 @@ def longest_weekly_episode(val: pd.Series, threshold:float=1) -> pd.Series:
 
     out = flag_outliers(val, freq="W", threshold=threshold)
 
-    week = pd.Series(val.index.to_period("W"), index=val.index)
+    week = pd.Series(val.index.tz_localize(None).to_period("W"), index=val.index)
     run_id = (out.ne(out.shift()) | week.ne(week.shift())).cumsum()  # new run on a change or a new week
     run_len = out.groupby(run_id).transform("sum")  # length of the run each reading is in (0 outside runs)
     hours_per_step = (val.index[1] - val.index[0]) / pd.Timedelta("1h")
@@ -136,14 +136,14 @@ def episode_length(df: pd.DataFrame, meta: pd.DataFrame, palette: dict, hue:str,
     return fig, stats
 
 
-def system_correlation(hourly: pd.DataFrame, demand: pd.Series, meta: pd.DataFrame, palette: dict, hue: str) -> tuple[plt.Figure, pd.DataFrame]:
+def system_correlation(df: pd.DataFrame, demand: pd.Series, meta: pd.DataFrame, palette: dict, hue: str) -> tuple[plt.Figure, pd.DataFrame]:
     """Correlation of each unit's load with national demand within each week (Mon to Sun),
     as a weekly time series of the median and IQR per hue category. Per unit and year, the CSV gets the median over weeks."""
 
-    r = window_corr(hourly, demand, "W")
+    r = window_corr(df, demand, "W")
     rows = {}
-    for year in sorted(hourly.index.year.unique()):
-        if demand[hourly.index.year == year].isna().all():
+    for year in sorted(df.index.year.unique()):
+        if demand[df.index.year == year].isna().all():
             print(f"  {year}: no national demand, skipped")
             continue
         rows[year] = r[r.index.year == year].median().rename("r_weekly").to_frame()
@@ -163,20 +163,19 @@ def system_correlation(hourly: pd.DataFrame, demand: pd.Series, meta: pd.DataFra
     return fig, stats
 
 
-def load_factor_vs_correlation(hourly: pd.DataFrame, demand: pd.Series, meta: pd.DataFrame, palette: dict, hue: str) -> tuple[plt.Figure, pd.DataFrame]:
+def load_factor_vs_correlation(df: pd.DataFrame, demand: pd.Series, meta: pd.DataFrame, palette: dict, hue: str) -> tuple[plt.Figure, pd.DataFrame]:
     """Scatter of each unit's yearly load factor (yearly mean / yearly peak) against its yearly correlation
     with national demand (all hours of the year), one panel per year; large dots are the medians per hue category.
     Returns (None, None) when there is no national demand for the period."""
 
-    demand = demand.resample(hourly.index.freq).mean().reindex(hourly.index).interpolate(limit=4)
     rows = {}
-    for year in sorted(hourly.index.year.unique()):
-        in_year = hourly.index.year == year
+    for year in sorted(df.index.year.unique()):
+        in_year = df.index.year == year
         if demand[in_year].isna().all():
             continue
         rows[year] = pd.DataFrame({
-            "yearly_load_factor": hourly[in_year].mean() / hourly[in_year].max(),
-            "r_yearly": hourly[in_year].corrwith(demand[in_year]),
+            "yearly_load_factor": df[in_year].mean() / df[in_year].max(),
+            "r_yearly": df[in_year].corrwith(demand[in_year]),
         })
 
     stats = pd.concat(rows, names=["year", "unit"])
@@ -243,7 +242,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--config", type=str, default="input/config.yaml")
     parser.add_argument("--data", type=str, default="input/raw/ukpn-data-centre-demand-profiles.parquet")
     parser.add_argument("--demand", type=str, default="input/demand.parquet", help="NESO national demand")
-    parser.add_argument("--output", type=str, default="output/grid")
+    parser.add_argument("--output-dir", type=str, default="output/grid")
     return parser.parse_args()
 
 
@@ -258,13 +257,14 @@ def main() -> None:
     print(f"Loaded {df.shape[1]} data centres, {len(df)} timestamps ({df.index[0]:%Y-%m-%d} to {df.index[-1]:%Y-%m-%d}).")
 
     # create output directory and set plotting style
-    save_path = Path(args.output)
+    save_path = Path(args.output_dir)
     save_path.mkdir(parents=True, exist_ok=True)
     sns.set_theme(style="whitegrid", context="paper", rc=getattr(cfg, "rc_params", None))
 
     palette = build_palette(meta, cfg)
     hue = getattr(cfg, "hue", "Voltage")
     demand = load_demand(Path(getattr(cfg, "demand_file", args.demand)))
+    demand = demand.resample(df.index.freq).mean().reindex(df.index).interpolate(limit=4)
 
     fig01, s01 = plot_daily_load_factors(df, meta, palette, hue)
     fig01.savefig(save_path / "01_load_factor.png")

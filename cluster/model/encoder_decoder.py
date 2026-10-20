@@ -1,5 +1,6 @@
 import torch
 import torch.nn as nn
+from shared.data import CYCLICAL_FEATURES
 
 #Encoder
 class Encoder(nn.Module):
@@ -32,12 +33,11 @@ class Encoder(nn.Module):
 # Decoder
 class Decoder(nn.Module):
     def __init__(
-        self, num_regressors, num_classes, hidden_size, rnn_layers, enc_size
+        self, num_regressors, hidden_size, rnn_layers, enc_size
     ):
         
         super().__init__()
         self.num_regressors = num_regressors
-        self.num_classes = num_classes
         self.hidden_size = hidden_size
         # self.static_feat_len = static_feat_len
         self.enc_size = enc_size
@@ -46,7 +46,7 @@ class Decoder(nn.Module):
 
         self.rnn_layer = nn.GRU(
             num_layers=rnn_layers,
-            input_size=num_regressors + num_classes,
+            input_size=num_regressors + 1,
             hidden_size=hidden_size,
             batch_first=True,
             # dropout=dropout,
@@ -55,7 +55,7 @@ class Decoder(nn.Module):
 
         self.relu = nn.ReLU()
         self.out_layer = nn.Linear(
-            hidden_size + enc_size, num_classes, bias=False, dtype=torch.float64
+            hidden_size + enc_size, 1, bias=False, dtype=torch.float64
         )
         print("Decoder initialized")
 
@@ -83,22 +83,27 @@ class EncoderDecoder(nn.Module):
         for key, val in vars(self.cfg).items():
             setattr(self, key, val)
 
+
+        time_feat = getattr(cfg, "time_features",[])
+        regr_feat = getattr(cfg, "regr_features",[])
+        time_feat_len = [2 if x in CYCLICAL_FEATURES else 1 for x in time_feat]
+        num_regressors = sum(time_feat_len) + len(regr_feat)
+        enc_size = len(self.cfg.units)
+
         self.encoder = Encoder(
             rnn_layers=self.rnn_layers,
-            input_feature_len=self.num_regressors + self.num_classes,
+            input_feature_len=num_regressors + 1,
             sequence_len=self.in_seq_len,
             hidden_size=self.hidden_size,
             # rnn_dropout=self.enc_dropout,
         )
 
         self.decoder_cell = Decoder(
-            num_regressors=self.num_regressors,
-            # out_feat_len=self.num_classes,
+            num_regressors=num_regressors,
             hidden_size=self.hidden_size,
             # dropout=cfg.dec_dropout,
             rnn_layers=self.rnn_layers,
-            enc_size=self.enc_size,
-            num_classes=self.num_classes,
+            enc_size=enc_size,
         )
 
     def forward(self, x):
@@ -115,12 +120,12 @@ class EncoderDecoder(nn.Module):
         # prev_hidden = torch.zeros(self.rnn_layers, enc_input.size(0), self.hidden_size).float()
 
         # y_prev = enc_inp[:, -1:, :self.out_feat_len]
-        y_prev = enc_inp[:, -1:, : self.num_classes]
+        y_prev = enc_inp[:, -1:, : 1]
 
         # output dim: batchsize x out_seq_len x forecast features
         # dec_output = torch.zeros(enc_inp.size(0), self.out_seq_len, self.out_feat_len).double()
         dec_output = torch.zeros(
-            enc_inp.size(0), self.out_seq_len, self.num_classes
+            enc_inp.size(0), self.out_seq_len, 1
         ).double()
         dec_output = dec_output.to(dec_inp.device)
 

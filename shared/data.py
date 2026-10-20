@@ -114,6 +114,7 @@ class PandasDataset(Dataset):
         cfg (SimpleNamespace): Configuration object containing parameters such as input and output sequence lengths.
     """
     def __init__(self, df_processed: pd.DataFrame, cfg:SimpleNamespace):
+
         self.df = df_processed
         self.cfg = cfg
         self.in_seq_len = cfg.in_seq_len
@@ -144,10 +145,11 @@ class TensorDataset(PandasDataset):
     """
 
     def __init__(self, df_processed: pd.DataFrame, cfg:SimpleNamespace, device):
-        
+
+        df_processed = df_processed.drop(columns=["timestamp"]) # drop timestamp because it cannot be processed
         super().__init__(df_processed, cfg)
         self.device = device
-        self.df =  torch.tensor(self.df_processed.values).to(self.device)
+        self.df =  torch.tensor(self.df.values).to(self.device)
         
 
     def __getitem__(self, idx):

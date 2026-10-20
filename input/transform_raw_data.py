@@ -63,12 +63,12 @@ def transform_weather(path: Path) -> pd.DataFrame:
     """
     weather = pd.read_csv(path, parse_dates=["date"], index_col="date")
     weather = weather.drop(columns=["snow", "wdir", "prcp"]).dropna()
-    weather.index.name = "datetime"
+    weather.index.name = "timestamp"
     weather.index = weather.index.tz_localize("Europe/London")
     weather = weather.resample("h").ffill()
     
     for temp in ["tavg", "tmin", "tmax"]:
-        weather[f"{temp}_above 20"] = (weather[temp] > 20).astype(int)
+        weather[f"{temp}_above_20"] = (weather[temp] > 20).astype(int)
         weather[f"{temp}_below_0"] = (weather[temp] < 0).astype(int)
     
     return weather

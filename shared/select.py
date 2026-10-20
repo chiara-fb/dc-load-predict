@@ -30,6 +30,8 @@ def select_units(
     """
 
     if getattr(cfg, "units", None) is not None:
+        if verbose: 
+            print("A list of selected units is already provided in the config. No thresholds applied.")
         return cfg.units
 
     if cfg.years is not None:

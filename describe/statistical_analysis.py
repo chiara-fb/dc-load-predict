@@ -197,7 +197,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--config", type=str, default="input/config.yaml")
     parser.add_argument("--data", type=str, default="input/raw/ukpn-data-centre-demand-profiles.parquet")
-    parser.add_argument("--output", type=str, default="output/statistics")
+    parser.add_argument("--output-dir", type=str, default="output/statistics")
     return parser.parse_args()
 
 
@@ -211,7 +211,7 @@ def main() -> None:
     print(f"Loaded {df.shape[1]} data centres, {len(df)} df timestamps ({df.index[0]:%Y-%m-%d} to {df.index[-1]:%Y-%m-%d}).")
 
     # create output directory and set plotting style
-    save_path = Path(args.output)
+    save_path = Path(args.output_dir)
     save_path.mkdir(parents=True, exist_ok=True)
     sns.set_theme(style="whitegrid", context="paper", rc=getattr(cfg, "rc_params", None))
     palette = build_palette(meta, cfg)

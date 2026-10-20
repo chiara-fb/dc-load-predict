@@ -32,8 +32,8 @@ from PIL import Image
 from plotly.colors import sample_colorscale, unlabel_rgb
 from plotly.subplots import make_subplots
 
-from utils.plot import build_palette
-from utils.select import load_sample_data
+from shared.plot import build_palette
+from shared.select import load_sample_data
 
 # resampling rule, panel title and line width of each panel, top to bottom
 PANELS = (
@@ -238,7 +238,7 @@ def main() -> None:
     print(f"Loaded {df.shape[1]} data centres, {df.index[0]:%Y-%m-%d} to {df.index[-1]:%Y-%m-%d}.")
     tmax = None
     if Path(args.weather).exists():
-        tmax = load_weather(Path(args.weather))["tmax"]
+        tmax = pd.read_parquet(args.weather)["tmax"]
     else:
         print(f"No weather file at {args.weather}, plotting without the tmax background.")
     create_app(df, meta, build_palette(meta, cfg), tmax).run(port=args.port, debug=args.debug)

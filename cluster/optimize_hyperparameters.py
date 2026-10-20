@@ -15,7 +15,9 @@ import torch
 import yaml
 from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
 from cluster.model.embed_encoder_decoder import EmbedEncoderDecoder
+
 # from model.encoder_embed_decoder import EncoderEmbedDecoder
+from shared.data import TensorDataset
 from cluster.trainer import Trainer, load_datasets
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -31,9 +33,10 @@ def parse_args() -> argparse.Namespace:
         args: parsed arguments namespace
     """
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data_path", type=str, default="input/raw/ukpn-data-centre-demand-profiles.parquet")
-    parser.add_argument("--regr_path", type=str, default="input/weather.parquet")
     parser.add_argument("--config", type=Path, default="input/config.yaml")
+    # by default, use data path and regr path as in the config file
+    parser.add_argument("--data_path", type=str, default=None)
+    parser.add_argument("--regr_path", type=str, default=None)
     parser.add_argument("--output-dir", type=Path, default="output/hyperparameter_search")
     parser.add_argument("--epochs", type=int, default=3)
     parser.add_argument("--seed", type=int, default=42)
@@ -48,24 +51,7 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def build_config(args: argparse.Namespace) -> SimpleNamespace:
-    """Merge the fixed model/training defaults loaded from the YAML config
-    with the run-specific values supplied on the command line.
-    Parameters:
-        args: parsed CLI arguments, as returned by parse_args()
-    Returns:
-        cfg: SimpleNamespace configuration shared by the model, the
-            Trainer, and the Optuna objective
-    """
-    with open(args.config) as f:
-        cfg = SimpleNamespace(**yaml.safe_load(f))
-    cfg.data_file = str(args.data_file)
-    cfg.epochs = args.epochs
-    cfg.seed = args.seed
-    return cfg
-
-
-def retrieve_logged_metric(metric: str, run_name: str) -> list[float]:
+def retrieve_logged_metric(metric: str, runs_root:str, run_name: str) -> list[float]:
     """Read back the values a Trainer run logged for one TensorBoard scalar.
     Parameters:
         metric: scalar tag as logged by Trainer.log_metrics (e.g. "Val/loss")
@@ -107,7 +93,7 @@ class Objective:
         self.train_dataset = train_dataset
         self.val_dataset = val_dataset
         self.device = device
-        self.run_prefix = output_dir.name
+        self.output_dir = output_dir.name
         self.best_model_path = output_dir / "best_model.pt"
         self.best_loss = float("inf")
         self.best_cfg: SimpleNamespace | None = None
@@ -136,13 +122,13 @@ class Objective:
             model=model,
             cfg=trial_cfg,
             device=self.device,
-            writer_dir=f"{self.run_prefix}/{run_name}",
+            writer_dir=f"{self.output_dir}/{run_name}",
             train_dataset=self.train_dataset,
             val_dataset=self.val_dataset,
         )
         trainer.train()
 
-        val_loss = float(np.mean(retrieve_logged_metric("Val/loss", run_name)))
+        val_loss = float(np.mean(retrieve_logged_metric("Val/loss", self.output_dir, run_name)))
         logger.info("Trial %d finished: %s -> val_loss=%.5f", trial.number, trial.params, val_loss)
 
         if val_loss < self.best_loss:
@@ -186,15 +172,17 @@ def main() -> None:
     model weights and unit embeddings under --output-dir.
     """
     args = parse_args()
-    cfg = build_config(args)
+    
+    with open(args.config) as f:
+        cfg = SimpleNamespace(**yaml.safe_load(f))
 
     torch.set_default_dtype(torch.float64)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
-    logger.info("Loading datasets from %s", cfg.data_file)
+    logger.info("Loading datasets from %s", cfg.data_path)
 
-    train_dataset, val_dataset, _ = load_datasets(cfg, device)
+    train_dataset, val_dataset, _ = load_datasets(cfg, device, args.data_path, args.regr_path)
 
     objective = Objective(cfg, train_dataset, val_dataset, device, args.output_dir)
     study = optuna.create_study(direction="minimize")

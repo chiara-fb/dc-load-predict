@@ -9,9 +9,9 @@ from torch.utils.data import Dataset
 from types import SimpleNamespace
 import yaml
 from torchmetrics.regression import MeanAbsoluteError, R2Score
-from utils.train import *
-from utils.data import TensorDataset, train_val_test_split, process_data
-from utils.select import load_sample_data
+from shared.train import *
+from shared.data import TensorDataset, train_val_test_split, process_data
+from shared.select import load_sample_data
 from pathlib import Path
 # from cluster.model.encoder_decoder import EncoderDecoder
 from cluster.model.embed_encoder_decoder import EmbedEncoderDecoder
@@ -37,12 +37,17 @@ def load_datasets(cfg:SimpleNamespace, device:str, data_path:Path|None=None, reg
         data_path = Path(cfg.data_path)
     
     df, _ = load_sample_data(data_path, cfg)
+    regr_features = getattr(cfg, "regr_features", None) 
 
-    if regr_path is None: 
-        regr_df = None
-    else: 
+    if regr_features is not None:     
+        if regr_path is None: 
+            regr_path = Path(cfg.regr_path)
+            
         regr_df = pd.read_parquet(regr_path)
-        regr_df = regr_df[cfg.regressors]
+        regr_df = regr_df[regr_features] 
+
+    else:
+        regr_df = None
     
     df_processed = process_data(df, cfg, regr_df)
     df_train, df_val, df_test = train_val_test_split(df_processed, cfg)
@@ -252,8 +257,10 @@ def main() -> None:
     with open("input/config.yaml") as f:
         cfg = SimpleNamespace(**yaml.safe_load(f))
     
-    # only keep the first 500 observations for the test
-    cfg.train_split, cfg.val_split = 0.2, 0.2
+    # only keep 20% of the dataset for the test
+    cfg.train_split, cfg.val_split = 0.1, 0.1
+    # only run 2 epochs for the test
+    cfg.epochs = 2
     train_dataset, val_dataset, _ = load_datasets(cfg, device)
     model = EmbedEncoderDecoder(cfg).to_device(device)
     trainer = Trainer(
