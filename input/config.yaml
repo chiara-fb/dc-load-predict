@@ -16,7 +16,8 @@
 #          rnn_layers, hidden_size and emb_size (the values below are then ignored)
 
 # ---- data -------------------------------------------------------------------
-data_file: input/raw/ukpn-data-centre-demand-profiles.parquet
+data_path: input/raw/ukpn-data-centre-demand-profiles.parquet
+regr_path: input/weather.parquet
 # data centre ids (the number after "#" in anonymised_data_centre_name), in the
 # order used for columns, one-hot encodings and embeddings; null selects them with the
 # `selection` thresholds below (clustering scripts only)

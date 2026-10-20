@@ -1,26 +1,61 @@
 import torch
-from torch.utils.data import Dataset, DataLoader
+from torch.utils.data import Dataset
 import pandas as pd
 import numpy as np
 from types import SimpleNamespace
+import holidays
 
-def train_val_test_split(df: pd.DataFrame, cfg: SimpleNamespace) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+
+UK_HOLIDAYS = list(holidays.UK(subdiv="ENG", years=range(2020, 2030)))
+
+CYCLICAL_FEATURES = {"hour": 24, 
+                    "dayofweek": 7, 
+                    "quarter": 4, 
+                    "month": 12}
+
+BOOLEAN_FEATURES = {"is_weekday": lambda t: t.dayofweek < 5, 
+                    "is_holiday": lambda t: t.date.isin(UK_HOLIDAYS)}
+
+
+
+def process_data(df, cfg: SimpleNamespace, regr_df:pd.DataFrame|None=None) -> pd.DataFrame: 
+    
+    df_processed = df.stack().reset_index()
+    df_processed = df_processed.dropna()
+    # change default column names from load_sample_data
+    df_processed = df_processed.rename(columns={0: 'target',
+                                      'unit': 'item_id'}) 
+
+    if regr_df is not None: 
+        df_processed = df_processed.join(regr_df, on="timestamp")
+
+    for feat in getattr(cfg, "time_features", []): 
+        time_col = df_processed['timestamp'].dt
+        
+        if feat in CYCLICAL_FEATURES:
+            freq = CYCLICAL_FEATURES[feat]
+            time_attr = getattr(time_col, feat)
+            df_processed[f"{feat}_sin"] = np.sin(2 * np.pi * time_attr / freq)
+            df_processed[f"{feat}_cos"] = np.cos(2 * np.pi * time_attr / freq) 
+        
+        elif feat in BOOLEAN_FEATURES: 
+            func = BOOLEAN_FEATURES[feat]
+            df_processed[feat] = func(time_col).astype(int)
+
+        else: 
+            raise Exception("Feature must be one of hour, dayofweek, quarter, month, is_weekday or is_holiday.")
+
+    return df_processed
+
+
+
+def train_val_test_split(df_processed: pd.DataFrame, cfg: SimpleNamespace) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     
     train_data = []
     val_data = []
     test_data = []
-
-    df_copy = df[cfg.units].copy().stack().reset_index()
-    df_copy = df_copy.dropna()
-    df_copy = df_copy.rename(columns={0: 'target', 
-                                      'anonymised_data_centre_name':'item_id'})
-
-    for name, freq in zip(["hour","dayofweek","month"],[24,7,12]):
-        time_attr = getattr(df_copy['timestamp'].dt, name)
-        df_copy[f"{name}_sin"] = np.sin(2 * np.pi * time_attr / freq)
-        df_copy[f"{name}_cos"] = np.cos(2 * np.pi * time_attr / freq) 
     
-    for uid, unit_series in df_copy.groupby('item_id'):
+    for uid, unit_series in df_processed.groupby('item_id'):
         train_len = int(len(unit_series) * cfg.train_split)
         val_len = int(len(unit_series) * cfg.val_split)
         train_series = unit_series.iloc[:train_len]
@@ -78,19 +113,18 @@ class PandasDataset(Dataset):
         df (pd.DataFrame): The input dataframe containing the data.
         cfg (SimpleNamespace): Configuration object containing parameters such as input and output sequence lengths.
     """
-    def __init__(self, df: pd.DataFrame, cfg:SimpleNamespace):
-        self.df = df
+    def __init__(self, df_processed: pd.DataFrame, cfg:SimpleNamespace):
+        self.df = df_processed
         self.cfg = cfg
         self.in_seq_len = cfg.in_seq_len
         self.out_seq_len = cfg.out_seq_len
-        self.index_map = generate_index_map(df, self.in_seq_len, self.out_seq_len)
+        self.index_map = generate_index_map(df_processed, self.in_seq_len, self.out_seq_len)
 
     def __len__(self):
         return len(self.index_map)
 
     def __getitem__(self, idx):
         start_idx, context_idx, pred_idx = self.index_map[idx]        
-        
         context_df = self.df.iloc[start_idx:context_idx]
         pred_df = self.df.iloc[context_idx:pred_idx]
 
@@ -109,15 +143,11 @@ class TensorDataset(PandasDataset):
         device: The device to move the tensors to.
     """
 
-    def __init__(self, df: pd.DataFrame, cfg:SimpleNamespace, device):
-        super().__init__(df, cfg)
+    def __init__(self, df_processed: pd.DataFrame, cfg:SimpleNamespace, device):
+        
+        super().__init__(df_processed, cfg)
         self.device = device
-        self.df =  torch.tensor(self.df[[
-                    "item_id","target",
-                    "hour_sin","hour_cos",
-                    "dayofweek_sin","dayofweek_cos",
-                    "month_sin","month_cos"]].values
-                    ).to(self.device)
+        self.df =  torch.tensor(self.df_processed.values).to(self.device)
         
 
     def __getitem__(self, idx):
@@ -132,6 +162,3 @@ class TensorDataset(PandasDataset):
         id_tf[self.cfg.units.index(uid)] = 1
         
         return (context_tf, future_tf, id_tf), target_tf
-
-
-    

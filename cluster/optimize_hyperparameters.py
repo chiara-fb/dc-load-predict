@@ -8,7 +8,6 @@ import argparse
 import logging
 from pathlib import Path
 from types import SimpleNamespace
-
 import numpy as np
 import optuna
 import pandas as pd
@@ -17,16 +16,11 @@ import yaml
 from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
 from cluster.model.embed_encoder_decoder import EmbedEncoderDecoder
 # from model.encoder_embed_decoder import EncoderEmbedDecoder
-from utils.data import TensorDataset, train_val_test_split
-from cluster.trainer import Trainer
+from cluster.trainer import Trainer, load_datasets
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
 
-DEFAULT_DATA = Path("input/raw/ukpn-data-centre-demand-profiles.parquet")
-DEFAULT_CONFIG = Path("input/config.yaml")
-DEFAULT_OUTPUT = Path("output/hyperparameter_search")
-DEMAND_CUTOFF = pd.Timestamp("2026-05-01 00:00:00")
 
 
 def parse_args() -> argparse.Namespace:
@@ -37,9 +31,10 @@ def parse_args() -> argparse.Namespace:
         args: parsed arguments namespace
     """
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data-file", type=Path, default=DEFAULT_DATA)
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
-    parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--data_path", type=str, default="input/raw/ukpn-data-centre-demand-profiles.parquet")
+    parser.add_argument("--regr_path", type=str, default="input/weather.parquet")
+    parser.add_argument("--config", type=Path, default="input/config.yaml")
+    parser.add_argument("--output-dir", type=Path, default="output/hyperparameter_search")
     parser.add_argument("--epochs", type=int, default=3)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
@@ -70,39 +65,7 @@ def build_config(args: argparse.Namespace) -> SimpleNamespace:
     return cfg
 
 
-def load_datasets(
-    cfg: SimpleNamespace, device: torch.device
-) -> tuple[TensorDataset, TensorDataset]:
-    """Load the raw parquet file, pivot it into a per-unit demand table, and
-    split it into train/validation tensor datasets ready for the Trainer.
-    Parameters:
-        cfg: configuration providing data_file and the split/window sizes
-        device: device the resulting tensors are moved to
-    Returns:
-        train_dataset, val_dataset: TensorDataset instances for training
-            and validation
-    """
-    df = pd.read_parquet(cfg.data_file)
-    df["anonymised_data_centre_name"] = df["anonymised_data_centre_name"].map(
-        lambda x: int(x.split("#")[1])
-    )
-    df["timestamp"] = pd.to_datetime(df["utc_timestamp"])
-
-    demand = df.pivot_table(
-        index="timestamp", columns="anonymised_data_centre_name", values="hh_utilisation_ratio"
-    )
-    demand = demand[:DEMAND_CUTOFF]
-
-    train_data, val_data, _ = train_val_test_split(demand, cfg)
-    train_dataset = TensorDataset(train_data, cfg, device=device)
-    val_dataset = TensorDataset(val_data, cfg, device=device)
-    return train_dataset, val_dataset
-
-
-RUNS_ROOT = Path("runs")  # Trainer.init_writer always writes under "runs/train/..."
-
-
-def retrieve_logged_metric(metric: str, run_name: str, runs_root: Path = RUNS_ROOT) -> list[float]:
+def retrieve_logged_metric(metric: str, run_name: str) -> list[float]:
     """Read back the values a Trainer run logged for one TensorBoard scalar.
     Parameters:
         metric: scalar tag as logged by Trainer.log_metrics (e.g. "Val/loss")
@@ -167,7 +130,7 @@ class Objective:
         trial_cfg.hidden_size = hidden_size
         trial_cfg.emb_size = emb_size
 
-        model = EncoderEmbedDecoder(trial_cfg).to_device(self.device)
+        model = EmbedEncoderDecoder(trial_cfg).to_device(self.device)
         run_name = f"layers{rnn_layers}_hidden_size{hidden_size}_{emb_size}emb_size"
         trainer = Trainer(
             model=model,
@@ -204,7 +167,7 @@ def save_best_embeddings(cfg: SimpleNamespace, model_path: Path, output_dir: Pat
     Returns:
         embeddings_path: path to the saved embeddings.pkl file
     """
-    model = EncoderEmbedDecoder(cfg).to_device(device)
+    model = EmbedEncoderDecoder(cfg).to_device(device)
     model.load_state_dict(torch.load(model_path, weights_only=True))
 
     emb = None
@@ -230,7 +193,8 @@ def main() -> None:
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
     logger.info("Loading datasets from %s", cfg.data_file)
-    train_dataset, val_dataset = load_datasets(cfg, device)
+
+    train_dataset, val_dataset, _ = load_datasets(cfg, device)
 
     objective = Objective(cfg, train_dataset, val_dataset, device, args.output_dir)
     study = optuna.create_study(direction="minimize")

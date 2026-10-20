@@ -206,8 +206,8 @@ def main() -> None:
     with open(Path(args.config), "r") as f:
         cfg = SimpleNamespace(**yaml.safe_load(f))
         
-    data_file = Path(getattr(cfg, "data_file", args.data))
-    df, meta = load_sample_data(data_file, cfg)
+    data_path = Path(getattr(cfg, "data_path", args.data))
+    df, meta = load_sample_data(data_path, cfg)
     print(f"Loaded {df.shape[1]} data centres, {len(df)} df timestamps ({df.index[0]:%Y-%m-%d} to {df.index[-1]:%Y-%m-%d}).")
 
     # create output directory and set plotting style

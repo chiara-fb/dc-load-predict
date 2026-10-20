@@ -53,12 +53,36 @@ def transform_demand(path: Path, cfg: SimpleNamespace) -> pd.DataFrame:
 
 
 
+
+def transform_weather(path: Path) -> pd.DataFrame:
+    """Read the daily weather CSV and drop the columns without enough readings
+    (snow and wind direction are empty, precipitation is missing on most days).
+    Returns:
+        weather: tavg, tmin, tmax (°C), wspd, wpgt (km/h), pres (hPa), tsun (min)
+            index: UK local midnight of each day
+    """
+    weather = pd.read_csv(path, parse_dates=["date"], index_col="date")
+    weather = weather.drop(columns=["snow", "wdir", "prcp"]).dropna()
+    weather.index.name = "datetime"
+    weather.index = weather.index.tz_localize("Europe/London")
+    weather = weather.resample("h").ffill()
+    
+    for temp in ["tavg", "tmin", "tmax"]:
+        weather[f"{temp}_above 20"] = (weather[temp] > 20).astype(int)
+        weather[f"{temp}_below_0"] = (weather[temp] < 0).astype(int)
+    
+    return weather
+
+
+
+
 if __name__ == "__main__":
     # Define the path to the raw data and the configuration for selected years
     args = argparse.ArgumentParser()
-    args.add_argument("--config", type=str, default="data/config.yaml", help="Path to the configuration file")
-    args.add_argument("--path", type=str, default="data/raw", help="Path to the raw data directory")
-    args.add_argument("--processed_file", type=str, default="data/demand.parquet", help="Output Parquet file name")
+    args.add_argument("--config", type=str, default="input/config.yaml", help="Path to the configuration file")
+    args.add_argument("--path", type=str, default="input/raw", help="Path to the raw data directory")
+    args.add_argument("--processed_demand_file", type=str, default="input/demand.parquet", help="Output .parquet file for demand")
+    args.add_argument("--processed_weather_file", type=str, default="input/weather.parquet", help="Output .parquet file for weather")    
     args = args.parse_args()
 
     # Load the configuration
@@ -67,7 +91,17 @@ if __name__ == "__main__":
     cfg = SimpleNamespace(**cfg)
 
     # Transform the demand data
-    demand = transform_demand(Path(args.path), cfg)
-    if os.path.exists(args.processed_file):
-        print(f"Warning: {args.processed_file} already exists and will be overwritten.")
-    demand.to_parquet(args.processed_file)
+    base_path = Path(args.path)
+    demand = transform_demand(base_path, cfg)
+
+    if os.path.exists(args.processed_demand_file):
+        print(f"Warning: {args.processed_demand_file} already exists and will be overwritten.")
+    demand.to_parquet(args.processed_demand_file)
+
+    # Transform the weather data
+    weather_file = base_path / "london_weather_centre.csv"
+    weather = transform_weather(weather_file)
+    
+    if os.path.exists(args.processed_weather_file):
+        print(f"Warning: {args.processed_weather_file} already exists and will be overwritten.")
+    weather.to_parquet(args.processed_weather_file)

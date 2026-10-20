@@ -10,12 +10,46 @@ from types import SimpleNamespace
 import yaml
 from torchmetrics.regression import MeanAbsoluteError, R2Score
 from utils.train import *
-from utils.data import TensorDataset, train_val_test_split
+from utils.data import TensorDataset, train_val_test_split, process_data
+from utils.select import load_sample_data
+from pathlib import Path
 # from cluster.model.encoder_decoder import EncoderDecoder
 from cluster.model.embed_encoder_decoder import EmbedEncoderDecoder
 from matplotlib import pyplot as plt
 import pandas as pd
 import seaborn as sns
+
+
+def load_datasets(cfg:SimpleNamespace, device:str, data_path:Path|None=None, regr_path:Path|None=None) -> tuple[Dataset, Dataset, Dataset]:
+    """Load the selected units, add the time features (and optional regressors), split
+    each unit's series chronologically and wrap the three parts as tensor datasets.
+    Parameters:
+        cfg: configuration for unit selection, time_features, regressors, splits and window lengths
+        device: device the tensors are moved to
+        data_path: parquet file with the data centre demand; None reads cfg.data_path
+        regr_path: parquet file with extra regressors indexed by timestamp, of which the
+            cfg.regressors columns are kept; None uses no regressors
+    Returns:
+        train_dataset, val_dataset, test_dataset: TensorDataset of each split
+    """
+
+    if data_path is None: 
+        data_path = Path(cfg.data_path)
+    
+    df, _ = load_sample_data(data_path, cfg)
+
+    if regr_path is None: 
+        regr_df = None
+    else: 
+        regr_df = pd.read_parquet(regr_path)
+        regr_df = regr_df[cfg.regressors]
+    
+    df_processed = process_data(df, cfg, regr_df)
+    df_train, df_val, df_test = train_val_test_split(df_processed, cfg)
+    train_dataset = TensorDataset(df_train, cfg, device=device)
+    val_dataset = TensorDataset(df_val, cfg, device=device)
+    test_dataset = TensorDataset(df_test, cfg, device=device)
+    return train_dataset, val_dataset, test_dataset
 
 
 class Trainer:
@@ -35,8 +69,7 @@ class Trainer:
         self.writer.add_text("Model config", prettify_config(self.model.cfg.__dict__))
         self.writer.add_text("Train config", prettify_config(self.cfg.__dict__))
 
-    def load_data(self, train_dataset, val_dataset=None):
-        
+    def init_dataloaders(self, train_dataset, val_dataset=None):
         self.train_dataloader = DataLoader(
             train_dataset,
             batch_size=self.batch_size,
@@ -84,7 +117,7 @@ class Trainer:
             self.optimizer, step_size=cfg.lr_step_size, gamma=cfg.gamma
         )
         self.criterion = getattr(nn, self.criterion)()
-        self.load_data(train_dataset, val_dataset)
+        self.init_dataloaders(train_dataset, val_dataset)
         self.writer_dir = writer_dir
         self.writer = None
         if self.track:
@@ -206,24 +239,22 @@ class Trainer:
 
 
 def main() -> None:
-    """Fast smoke test for Trainer, using synthetic data instead of the full
-    parquet dataset (which takes hours to train on CPU). Verifies the Trainer
-    can build its dataloaders, run training/validation steps and complete an
-    epoch without error. Nothing is logged to TensorBoard (track=False).
+    """Test run of Trainer on the units picked by load_sample_data. Verifies the
+    Trainer can build its dataloaders, run training/validation steps and complete
+    the epochs without error. Nothing is logged to TensorBoard (track=False).
+    Run from the repo root:
+
+        python cluster/trainer.py
     """
     torch.set_default_dtype(torch.float64)
     device = torch.device("cpu")
 
-    with open("data/test_config.yaml") as f:
+    with open("input/config.yaml") as f:
         cfg = SimpleNamespace(**yaml.safe_load(f))
-    demand = make_synthetic_demand(num_units=len(cfg.units), num_hours=400)
-    train_data, val_data, _ = train_val_test_split(demand, cfg)
-
-    train_dataset = TensorDataset(train_data, cfg, device=device)
-    val_dataset = TensorDataset(val_data, cfg, device=device)
-    assert len(train_dataset) > 0
-    assert len(val_dataset) > 0
-
+    
+    # only keep the first 500 observations for the test
+    cfg.train_split, cfg.val_split = 0.2, 0.2
+    train_dataset, val_dataset, _ = load_datasets(cfg, device)
     model = EmbedEncoderDecoder(cfg).to_device(device)
     trainer = Trainer(
         model=model,

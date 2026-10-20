@@ -8,6 +8,7 @@ Analyzing hourly consumption of data centres in the UK.
 dc-load-predict/
 ├── utils/
 │   ├── select.py                     # data loading and unit selection (run it to print the selected units)
+│   ├── weather.py                    # daily Meteostat weather, cleaned and indexed by UK local date
 │   ├── plot.py                       # group palette, legends and heatmap side bars
 │   ├── data.py                       # train/val/test split, subsequence index maps, Dataset classes
 │   └── train.py                      # config formatting, MAE loss plots, colour helpers

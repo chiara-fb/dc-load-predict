@@ -67,15 +67,6 @@ def band_polygons(lower: pd.Series, upper: pd.Series) -> tuple[list, list]:
     return xs, ys
 
 
-def load_tmax(path: Path) -> pd.Series | None:
-    """Daily maximum temperature (°C) from a Meteostat daily CSV, indexed by UK local midnight; None if the file is missing."""
-    if not path.exists():
-        return None
-    tmax = pd.read_csv(path, parse_dates=["date"], index_col="date")["tmax"].dropna()
-    tmax.index = tmax.index.tz_localize("Europe/London")
-    return tmax
-
-
 def tmax_background(tmax: pd.Series) -> dict:
     """Layout settings that colour the background of every panel by the daily maximum temperature:
     one image per panel (one pixel per hour, transparent on days without data), the colour axis and
@@ -234,7 +225,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])    
     parser.add_argument("--config", type=str, default="input/config.yaml")
     parser.add_argument("--data", type=str, default="input/raw/ukpn-data-centre-demand-profiles.parquet")
-    parser.add_argument("--weather", type=str, default="input/raw/london_weather_centre.csv", help="Meteostat daily CSV")
+    parser.add_argument("--weather", type=str, default="input/weather.parquet")
     parser.add_argument("--port", type=int, default=8050)
     parser.add_argument("--debug", action="store_true", help="Run Dash in debug mode (auto-reload)")
     args = parser.parse_args()
@@ -242,11 +233,13 @@ def main() -> None:
     with open(Path(args.config)) as f:
         cfg = SimpleNamespace(**yaml.safe_load(f))
 
-    data_file = Path(getattr(cfg, "data_file", args.data))
-    df, meta = load_sample_data(data_file, cfg)
+    data_path = Path(getattr(cfg, "data_path", args.data))
+    df, meta = load_sample_data(data_path, cfg)
     print(f"Loaded {df.shape[1]} data centres, {df.index[0]:%Y-%m-%d} to {df.index[-1]:%Y-%m-%d}.")
-    tmax = load_tmax(Path(args.weather))
-    if tmax is None:
+    tmax = None
+    if Path(args.weather).exists():
+        tmax = load_weather(Path(args.weather))["tmax"]
+    else:
         print(f"No weather file at {args.weather}, plotting without the tmax background.")
     create_app(df, meta, build_palette(meta, cfg), tmax).run(port=args.port, debug=args.debug)
 

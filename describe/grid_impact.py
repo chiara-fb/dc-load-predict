@@ -252,7 +252,8 @@ def main() -> None:
     with open(Path(args.config), "r") as f:
         cfg = SimpleNamespace(**yaml.safe_load(f))
 
-    df, meta = load_sample_data(Path(getattr(cfg, "data_file", args.data)), cfg)
+    data_path = Path(getattr(cfg, "data_path", args.data))
+    df, meta = load_sample_data(data_path, cfg)
     df = df.asfreq(df.index.to_series().diff().min())  # regular index, needed for the lags
     print(f"Loaded {df.shape[1]} data centres, {len(df)} timestamps ({df.index[0]:%Y-%m-%d} to {df.index[-1]:%Y-%m-%d}).")
 
