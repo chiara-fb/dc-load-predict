@@ -63,9 +63,9 @@ out_seq_len: 24   # forecast horizon in hours (one day)
 
 # ---- model --------------------------------------------------------------------
 seed: 42
-rnn_layers: 1
-hidden_size: 256
-emb_size: 16        # embedding models only
+rnn_layers: 2
+hidden_size: 1024
+emb_size: 32           # embedding models only
 # ---- training -----------------------------------------------------------------
 optimizer: Adam         # class name in torch.optim
 learning_rate: 0.001
@@ -75,6 +75,6 @@ min_learning_rate: 0.00001  # the scheduler stops stepping below this
 criterion: MSELoss      # class name in torch.nn
 batch_size: 64
 shuffle: true
-epochs: 10
+epochs: 2 
 val_steps: 100          # validate on one batch every val_steps training batches
 early_stop_steps: 5     # consecutive validation loss increases before stopping

@@ -24,31 +24,54 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 logger = logging.getLogger(__name__)
 
 
-
-def parse_args() -> argparse.Namespace:
+def parse_args() -> tuple[argparse.Namespace, dict[str, list]]:
     """Parse command-line arguments controlling the data source, output
     location, and the Optuna study's stopping conditions.
 
+    Any extra `--key v1 [v2 ...]` arguments are collected as config
+    overrides: several values make `key` a search dimension, a single value
+    fixes it. Values are parsed as YAML scalars (so "256" -> 256).
+
     Returns:
         args: parsed arguments namespace
+        overrides: values per extra config key, in command-line order
     """
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="Extra keys override default grid search lists for: rnn_layers, hidden_size, emb_size",
+        # without this, an override like --out would be taken as --output-dir
+        allow_abbrev=False,
+    )
     parser.add_argument("--config", type=Path, default="input/config.yaml")
     # by default, use data path and regr path as in the config file
     parser.add_argument("--data_path", type=str, default=None)
     parser.add_argument("--regr_path", type=str, default=None)
     parser.add_argument("--output-dir", type=Path, default="output/hyperparameter_search")
-    parser.add_argument("--epochs", type=int, default=3)
-    parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
         "--n-trials", type=int, default=None,
-        help="Number of Optuna trials to run. Unbounded if omitted (use --timeout).",
+        help="Run at most this many grid points. Defaults to the full grid.",
     )
     parser.add_argument(
         "--timeout", type=int, default=3600 * 5,
         help="Stop the study after this many seconds. Set to 0 to disable.",
     )
-    return parser.parse_args()
+    args, extra = parser.parse_known_args()
+
+    search_space: dict[str, list] = {}
+    name = None
+    for token in extra:
+        if token.startswith("--"):
+            name, _, value = token[2:].partition("=")
+            name = name.replace("-", "_")
+            search_space[name] = [yaml.safe_load(value)] if value else []
+        elif name is None:
+            parser.error(f"value {token!r} has no --key before it")
+        else:
+            search_space[name].append(yaml.safe_load(token))
+    empty = [name for name, values in search_space.items() if not values]
+    if empty:
+        parser.error(f"no values given for: {', '.join('--' + n for n in empty)}")
+    return args, search_space
 
 
 def retrieve_logged_metric(metric: str, runs_root:str, run_name: str) -> list[float]:
@@ -77,6 +100,7 @@ class Objective:
     def __init__(
         self,
         cfg: SimpleNamespace,
+        search_space: dict[str, list],
         train_dataset: TensorDataset,
         val_dataset: TensorDataset,
         device: torch.device,
@@ -85,15 +109,17 @@ class Objective:
         """Parameters:
         cfg: base configuration shared by all trials (search parameters
             are overridden per-trial in __call__)
+        search_space: candidate values per config key, suggested each trial
         train_dataset, val_dataset: datasets reused unchanged across trials
         device: device to train each trial's model on
         output_dir: directory the best trial's weights are written to
         """
         self.cfg = cfg
+        self.search_space = search_space
         self.train_dataset = train_dataset
         self.val_dataset = val_dataset
         self.device = device
-        self.output_dir = output_dir.name
+        self.output_dir = output_dir
         self.best_model_path = output_dir / "best_model.pt"
         self.best_loss = float("inf")
         self.best_cfg: SimpleNamespace | None = None
@@ -102,22 +128,16 @@ class Objective:
         """Train one EncoderEmbedDecoder with trial-suggested hyperparameters
         and return its validation loss for Optuna to minimize.
         Parameters:
-            trial: the active Optuna trial, used to suggest rnn_layers,
-                hidden_size and emb_size
+            trial: the active Optuna trial, used to suggest a value for
+                every key in the search space
         Returns:
             val_loss: mean of the trial's logged "Val/loss" scalar
         """
-        rnn_layers = trial.suggest_categorical("rnn_layers", [1, 2])
-        hidden_size = trial.suggest_categorical("hidden_size", [2**i for i in range(8, 11)])
-        emb_size = trial.suggest_categorical("emb_size", [8, 16, 32, 64, len(self.cfg.units)])
-
-        trial_cfg = SimpleNamespace(**vars(self.cfg))
-        trial_cfg.rnn_layers = rnn_layers
-        trial_cfg.hidden_size = hidden_size
-        trial_cfg.emb_size = emb_size
+        params = {name: trial.suggest_categorical(name, values) for name, values in self.search_space.items()}
+        trial_cfg = SimpleNamespace(**{**vars(self.cfg), **params})
 
         model = EmbedEncoderDecoder(trial_cfg).to_device(self.device)
-        run_name = f"layers{rnn_layers}_hidden_size{hidden_size}_{emb_size}emb_size"
+        run_name = "_".join(f"{name}-{value}" for name, value in params.items())
         trainer = Trainer(
             model=model,
             cfg=trial_cfg,
@@ -171,10 +191,19 @@ def main() -> None:
     study until it hits --n-trials or --timeout, then save the best trial's
     model weights and unit embeddings under --output-dir.
     """
-    args = parse_args()
-    
+    args, extras = parse_args()
+
     with open(args.config) as f:
         cfg = SimpleNamespace(**yaml.safe_load(f))
+
+    DEFAULTS = {
+        "rnn_layers": [2],
+        "hidden_size": [256, 512, 1024],
+        "emb_size": [16, 32, 64, 128],
+    }
+
+    search_space = {k: extras[k] if extras.get(k) else v for k,v in DEFAULTS.items()}
+    logger.info("Search space: %s", search_space)
 
     torch.set_default_dtype(torch.float64)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -184,8 +213,8 @@ def main() -> None:
 
     train_dataset, val_dataset, _ = load_datasets(cfg, device, args.data_path, args.regr_path)
 
-    objective = Objective(cfg, train_dataset, val_dataset, device, args.output_dir)
-    study = optuna.create_study(direction="minimize")
+    objective = Objective(cfg, search_space, train_dataset, val_dataset, device, args.output_dir)
+    study = optuna.create_study(direction="minimize", sampler=optuna.samplers.GridSampler(search_space))
     study.optimize(objective, n_trials=args.n_trials, timeout=args.timeout or None)
 
     logger.info("Best trial params: %s", study.best_trial.params)

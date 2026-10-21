@@ -225,6 +225,7 @@ class Trainer:
                     else self.model.decoder_cell.emb_layer.weight.detach().T
                 )
 
+            #TODO: add DC metadata (Voltage, Type) to the embeddings
                 self.writer.add_embedding(
                     emb_layer,
                     metadata=self.cfg.units,
@@ -258,9 +259,9 @@ def main() -> None:
         cfg = SimpleNamespace(**yaml.safe_load(f))
     
     # only keep 20% of the dataset for the test
-    cfg.train_split, cfg.val_split = 0.1, 0.1
+    # cfg.train_split, cfg.val_split = 0.1, 0.1
     # only run 2 epochs for the test
-    cfg.epochs = 2
+    cfg.epochs = 3
     train_dataset, val_dataset, _ = load_datasets(cfg, device)
     model = EmbedEncoderDecoder(cfg).to_device(device)
     trainer = Trainer(
@@ -269,9 +270,18 @@ def main() -> None:
         device=device,
         train_dataset=train_dataset,
         val_dataset=val_dataset,
-        track=False,
+        track=True, # track=False,
     )
+    ### TODO: Setup repository on Myriad cluster and remove these lines
     trainer.train()
+
+    model = trainer.model 
+    for name, param in model.named_parameters():
+        if "emb_layer" in name:
+            emb = param.detach().cpu().numpy()
+
+    embeddings_path = Path("output") / "embeddings.pkl"
+    pd.DataFrame(emb, columns=cfg.units).to_pickle(embeddings_path)
 
     print("Trainer test finished successfully.")
 
