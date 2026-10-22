@@ -253,7 +253,8 @@ def main() -> None:
         python cluster/trainer.py
     """
     torch.set_default_dtype(torch.float64)
-    device = torch.device("cpu")
+    avail = torch.cuda.is_available()
+    device = torch.device("cuda" if avail else "cpu")
 
     with open("input/config.yaml") as f:
         cfg = SimpleNamespace(**yaml.safe_load(f))
