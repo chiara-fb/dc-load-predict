@@ -18,7 +18,14 @@ from cluster.model.embed_encoder_decoder import EmbedEncoderDecoder
 from matplotlib import pyplot as plt
 import pandas as pd
 import seaborn as sns
+torch.set_default_dtype(torch.float64)
+avail = torch.cuda.is_available()
+device = torch.device('cuda' if avail else 'cpu')
 
+with open('input/config.yaml') as f:
+    cfg = SimpleNamespace(**yaml.safe_load(f))
+
+print('all safe!')
 
 def load_datasets(cfg:SimpleNamespace, device:str, data_path:Path|None=None, regr_path:Path|None=None) -> tuple[Dataset, Dataset, Dataset]:
     """Load the selected units, add the time features (and optional regressors), split
@@ -264,9 +271,7 @@ def main() -> None:
     # only run 2 epochs for the test
     cfg.epochs = 3
     train_dataset, val_dataset, _ = load_datasets(cfg, device)
-    print("data loaded")
     model = EmbedEncoderDecoder(cfg).to_device(device)
-    print("model loaded")
     trainer = Trainer(
         model=model,
         cfg=cfg,
@@ -275,7 +280,6 @@ def main() -> None:
         val_dataset=val_dataset,
         track=True, # track=False,
     )
-    print("trainer_loaded")
     ### TODO: Setup repository on Myriad cluster and remove these lines
     trainer.train()
 
