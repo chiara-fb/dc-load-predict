@@ -18,10 +18,15 @@ BOOLEAN_FEATURES = {"is_weekday": lambda t: t.dayofweek < 5,
 
 
 
-def process_data(df, cfg: SimpleNamespace, regr_df:pd.DataFrame|None=None) -> pd.DataFrame: 
-    
+def process_data(df, cfg: SimpleNamespace, regr_df:pd.DataFrame|None=None, dropna:bool=True) -> pd.DataFrame:
+    """Long table (timestamp, item_id, target, regressors, time features) of the hourly utilisation.
+    Parameters:
+        dropna: drop the hours without a reading; False keeps the regular hourly grid
+            (NaN target), so that forecast windows can be checked for gaps instead of spanning them
+    """
     df_processed = df.stack().reset_index()
-    df_processed = df_processed.dropna()
+    if dropna:
+        df_processed = df_processed.dropna()
     # change default column names from load_sample_data
     df_processed = df_processed.rename(columns={0: 'target',
                                       'unit': 'item_id'}) 
@@ -49,31 +54,26 @@ def process_data(df, cfg: SimpleNamespace, regr_df:pd.DataFrame|None=None) -> pd
 
 
 
-def train_val_test_split(df_processed: pd.DataFrame, cfg: SimpleNamespace) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def train_val_split(df_processed: pd.DataFrame, val_split:float) -> tuple[pd.DataFrame, pd.DataFrame|None]:
     
     train_data = []
     val_data = []
-    test_data = []
     
     for uid, unit_series in df_processed.groupby('item_id'):
-        train_len = int(len(unit_series) * cfg.train_split)
-        val_len = int(len(unit_series) * cfg.val_split)
-        train_series = unit_series.iloc[:train_len]
-        val_series = unit_series.iloc[train_len: train_len + val_len]
-        test_series = unit_series.iloc[train_len + val_len:]
-
+        val_len = int(len(unit_series) * val_split)
+        train_series = unit_series.iloc[:-val_len]
+        val_series = unit_series.iloc[-val_len:]
         train_data.append(train_series)
         val_data.append(val_series)
-        test_data.append(test_series)
 
-    if train_data:
-        train_data = pd.concat(train_data, ignore_index=True)
+    train_data = pd.concat(train_data, ignore_index=True)
+    
     if val_data:
         val_data = pd.concat(val_data, ignore_index=True)
-    if test_data:
-        test_data = pd.concat(test_data, ignore_index=True)
+    else: 
+        val_data = None
 
-    return train_data, val_data, test_data
+    return train_data, val_data
 
 
 def generate_subsequences(df_len: int, context_len: int, pred_len: int, counter_start:int = 0) -> list:

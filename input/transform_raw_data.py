@@ -68,7 +68,9 @@ def transform_weather(path: Path) -> pd.DataFrame:
     weather = weather.resample("h").ffill()
     
     for temp in ["tavg", "tmin", "tmax"]:
-        weather[f"{temp}_above_20"] = (weather[temp] > 20).astype(int)
+        for degree in [20, 25, 30]:
+            weather[f"{temp}_above_{degree}"] = (weather[temp] > degree).astype(int)
+    
         weather[f"{temp}_below_0"] = (weather[temp] < 0).astype(int)
     
     return weather

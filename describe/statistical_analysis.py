@@ -218,13 +218,13 @@ def main() -> None:
     hue = getattr(cfg, "hue", "Type")
 
     fig01, s01 = overview(df, meta, palette)
-    fig01.savefig(save_path / "01_overview.png")  
+    fig01.savefig(save_path / "01_overview.svg")  
     fig02, s02 = correlation(df, meta, palette)
-    fig02.savefig(save_path / "02_correlation.png") 
+    fig02.savefig(save_path / "02_correlation.svg") 
     fig03, s03 = partial_autocorrelation(df, meta, palette, hue)
-    fig03.savefig(save_path / "03_partial_autocorrelation.png")  
+    fig03.savefig(save_path / "03_partial_autocorrelation.svg")  
     fig04, s04 = distribution(df, meta, palette, hue)
-    fig04.savefig(save_path / "04_distribution.png")  
+    fig04.savefig(save_path / "04_distribution.svg")  
 
     # one row per unit, the columns of every step side by side
     summary = s01.rename("mean").to_frame().join([s02, s03, s04, meta])

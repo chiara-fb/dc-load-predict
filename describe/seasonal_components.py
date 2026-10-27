@@ -19,7 +19,7 @@ import pandas as pd
 import seaborn as sns
 import yaml
 from matplotlib.gridspec import GridSpec
-from matplotlib.patches import Rectangle
+from matplotlib.patches import Patch, Rectangle
 from scipy.cluster.hierarchy import leaves_list, linkage
 
 from shared.plot import build_palette, group_legend, heatmap_with_side_bars
@@ -60,7 +60,7 @@ def compute_seasonal_coefficients(df: pd.DataFrame, weather: pd.DataFrame | None
                                   ) -> tuple[plt.Figure, pd.DataFrame]:
     """06 - per-unit OLS of demeaned hourly utilisation on
 
-        trend (years) + sin/cos of hour of day + is_weekend + sin/cos of time of year + tmax_above_20
+        trend (years) + sin/cos of hour of day + is_weekend + sin/cos of time of year + tmax_above_25
 
     Each sin/cos pair a*sin + b*cos is one wave A*cos(theta - phi), summarised as its swing
     (peak to trough, 2A) and the time of its peak (phi); trend, weekend and hot-day effects are
@@ -149,7 +149,7 @@ def calendar(df: pd.DataFrame, weather: pd.DataFrame | None) -> plt.Figure:
         cols = (days.index.dayofyear - 1 + jan1.dayofweek) // 7
         grid = np.full((7, 54), np.nan)
         grid[rows, cols] = days.to_numpy()
-        sns.heatmap(grid, ax=ax, cmap="vlag", vmin=1 - deviation, vmax=1 + deviation, cbar = True)
+        sns.heatmap(grid, ax=ax, cmap="vlag", vmin=1 - deviation, vmax=1 + deviation, cbar=False)
         # seaborn draws cell (r, c) between c..c+1 and r..r+1
         if weather is not None: 
             # boolean mask: a 0/1 int array would be used as positional indices instead
@@ -162,8 +162,15 @@ def calendar(df: pd.DataFrame, weather: pd.DataFrame | None) -> plt.Figure:
         ax.set_yticks(range(7), ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], fontsize="small")
         ax.set_ylabel(str(year), rotation=0, labelpad=22, fontweight="bold")
         ax.grid(False)
-    # fig.colorbar(im, ax=axes[:, 0], fraction=0.015, pad=0.01, label="Fleet median of utilisation / unit's own mean")
-    fig.subplots_adjust(top=0.93, hspace=0.4)
+    fig.subplots_adjust(top=0.93, bottom=0.17, hspace=0.4)
+    # one shared horizontal colorbar below the panels, the hot-day legend to its right
+    cax = fig.add_axes([0.25, 0.06, 0.4, 0.02])
+    fig.colorbar(axes[0, 0].collections[0], cax=cax, orientation="horizontal",
+                 label="Fleet median of utilisation / unit's own mean")
+    if weather is not None:
+        hot_handle = Patch(facecolor="none", edgecolor="gold", linewidth=2,
+                           label="Maximum daily temperature above 20 °C")
+        fig.legend(handles=[hot_handle], loc="center left", bbox_to_anchor=(0.68, 0.07), frameon=False)
     # fig.suptitle("Fleet-wide utilisation by day (red = busier than usual, blue = quieter)", y=0.97)
     fig.suptitle("Median utilisation rate")
     return fig
@@ -201,10 +208,10 @@ def main() -> None:
     fig01, _ = compute_trend(df, meta, palette, hue, rolling_days=args.rolling_days)
     fig01.savefig(save_path / "01_trend.png")
     fig02, stats02 = compute_seasonal_coefficients(df, weather, meta, palette, hue)
-    fig02.savefig(save_path / "02_seasonal_coefficients.png")
+    fig02.savefig(save_path / "02_seasonal_coefficients.svg")
     stats02.to_csv(save_path / "02_seasonal_coefficients.csv")
     fig03 = calendar(df, weather)
-    fig03.savefig(save_path / "10_calendar.png")
+    fig03.savefig(save_path / "03_calendar.svg")
 
 
 if __name__ == "__main__":

@@ -211,7 +211,9 @@ def main() -> None:
 
     logger.info("Loading datasets from %s", cfg.data_path)
 
-    train_dataset, val_dataset, _ = load_datasets(cfg, device, args.data_path, args.regr_path)
+    train_df, val_df, _ = load_datasets(cfg, cfg.val_split, args.data_path, args.regr_path)
+    train_dataset = TensorDataset(train_df, cfg, device)
+    val_dataset = TensorDataset(val_df, cfg, device)
 
     objective = Objective(cfg, search_space, train_dataset, val_dataset, device, args.output_dir)
     study = optuna.create_study(direction="minimize", sampler=optuna.samplers.GridSampler(search_space))

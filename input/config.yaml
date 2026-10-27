@@ -5,7 +5,7 @@
 #   clustering/time_series_clustering.py
 #       -> units, colors
 #   src/utils/data_utils.py (train_val_test_split, PandasDataset, TensorDataset)
-#       -> units, train_split, val_split, in_seq_len, out_seq_len
+#       -> units, test_start, val_split, in_seq_len, out_seq_len
 #   src/model/*.py (EncoderDecoder, EncoderEmbedDecoder, EmbedEncoderDecoder)
 #       -> seed, rnn_layers, hidden_size, emb_size, enc_size, num_regressors, num_classes, in_seq_len, out_seq_len
 #   src/train.py (Trainer)
@@ -36,8 +36,9 @@ max_overload_obs: 48        # drop units with more obs higher than 1 (load above
 min_unique_obs: 2           # drop units with 1 constant value for utilization ratio
 time_features: ["hour" ,"quarter", "is_weekday","is_holiday"] # temporal features to be added to the model
 regr_features: ["tmax_above_20"] # additional regressors e.g. demand / weather
-# chronological split of each unit's series; the test set is the remaining 1 - train - val
-train_split: 0.7
+# the test set is every day from test_start on, for all units; the earlier days of each
+# unit are split chronologically into train and val, val being their last val_split share
+test_start: "2025-01-01"
 val_split: 0.15
 
 # ---- plotting ----------------------------------------------------
@@ -66,6 +67,7 @@ seed: 42
 rnn_layers: 2
 hidden_size: 1024
 emb_size: 32           # embedding models only
+encdec_weights: output/encdec.pt  # state_dict saved by cluster/trainer.py, loaded by forecast/run_comparison.py
 # ---- training -----------------------------------------------------------------
 optimizer: Adam         # class name in torch.optim
 learning_rate: 0.001
@@ -75,6 +77,6 @@ min_learning_rate: 0.00001  # the scheduler stops stepping below this
 criterion: MSELoss      # class name in torch.nn
 batch_size: 64
 shuffle: true
-epochs: 2 
+epochs: 1
 val_steps: 100          # validate on one batch every val_steps training batches
 early_stop_steps: 5     # consecutive validation loss increases before stopping

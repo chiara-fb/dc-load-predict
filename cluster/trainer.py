@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import yaml
 from torchmetrics.regression import MeanAbsoluteError, R2Score
 from shared.train import *
-from shared.data import TensorDataset, train_val_test_split, process_data
+from shared.data import TensorDataset, train_val_split, process_data
 from shared.select import load_sample_data
 from pathlib import Path
 # from cluster.model.encoder_decoder import EncoderDecoder
@@ -25,19 +25,17 @@ device = torch.device('cuda' if avail else 'cpu')
 with open('input/config.yaml') as f:
     cfg = SimpleNamespace(**yaml.safe_load(f))
 
-print('all safe!')
 
-def load_datasets(cfg:SimpleNamespace, device:str, data_path:Path|None=None, regr_path:Path|None=None) -> tuple[Dataset, Dataset, Dataset]:
+def load_datasets(cfg:SimpleNamespace, val_split:float|None, data_path:Path|None=None, regr_path:Path|None=None) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Load the selected units, add the time features (and optional regressors), split
     each unit's series chronologically and wrap the three parts as tensor datasets.
     Parameters:
         cfg: configuration for unit selection, time_features, regressors, splits and window lengths
-        device: device the tensors are moved to
         data_path: parquet file with the data centre demand; None reads cfg.data_path
         regr_path: parquet file with extra regressors indexed by timestamp, of which the
             cfg.regressors columns are kept; None uses no regressors
     Returns:
-        train_dataset, val_dataset, test_dataset: TensorDataset of each split
+        train_dataset, val_dataset, test_dataset
     """
 
     if data_path is None: 
@@ -57,11 +55,15 @@ def load_datasets(cfg:SimpleNamespace, device:str, data_path:Path|None=None, reg
         regr_df = None
     
     df_processed = process_data(df, cfg, regr_df)
-    df_train, df_val, df_test = train_val_test_split(df_processed, cfg)
-    train_dataset = TensorDataset(df_train, cfg, device=device)
-    val_dataset = TensorDataset(df_val, cfg, device=device)
-    test_dataset = TensorDataset(df_test, cfg, device=device)
-    return train_dataset, val_dataset, test_dataset
+    last_year = df_processed.index.year < cfg.years[-1]
+    df_main, df_test = df_processed[~last_year], df_processed[~last_year]
+    
+    if val_split is None: 
+        val_split = cfg.val_split
+    
+    df_train, df_val = train_val_split(df_main, val_split=val_split)
+
+    return df_train, df_val, df_test 
 
 
 class Trainer:
@@ -266,11 +268,11 @@ def main() -> None:
     with open("input/config.yaml") as f:
         cfg = SimpleNamespace(**yaml.safe_load(f))
     
-    # only keep 20% of the dataset for the test
-    # cfg.train_split, cfg.val_split = 0.1, 0.1
-    # only run 2 epochs for the test
-    cfg.epochs = 3
-    train_dataset, val_dataset, _ = load_datasets(cfg, device)
+    # only run 1 epoch for the test
+    cfg.epochs = 1
+    train_df, val_df, _ = load_datasets(cfg)
+    train_dataset = TensorDataset(train_df, cfg, device)
+    val_dataset = TensorDataset(val_df, cfg, device)
     model = EmbedEncoderDecoder(cfg).to_device(device)
     trainer = Trainer(
         model=model,
@@ -290,6 +292,8 @@ def main() -> None:
 
     embeddings_path = Path("output") / "embeddings.pkl"
     pd.DataFrame(emb, columns=cfg.units).to_pickle(embeddings_path)
+    # weights loaded by forecast/run_comparison.py
+    torch.save(model.state_dict(), cfg.encdec_weights)
 
     print("Trainer test finished successfully.")
 
