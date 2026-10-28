@@ -58,6 +58,9 @@ def train_val_split(df_processed: pd.DataFrame, val_split:float) -> tuple[pd.Dat
     
     train_data = []
     val_data = []
+
+    if val_split == 0: 
+        return df_processed, None
     
     for uid, unit_series in df_processed.groupby('item_id'):
         val_len = int(len(unit_series) * val_split)
@@ -67,11 +70,7 @@ def train_val_split(df_processed: pd.DataFrame, val_split:float) -> tuple[pd.Dat
         val_data.append(val_series)
 
     train_data = pd.concat(train_data, ignore_index=True)
-    
-    if val_data:
-        val_data = pd.concat(val_data, ignore_index=True)
-    else: 
-        val_data = None
+    val_data = pd.concat(val_data, ignore_index=True)
 
     return train_data, val_data
 

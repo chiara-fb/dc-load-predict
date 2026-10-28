@@ -29,17 +29,16 @@ units: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 20, 21, 22,
         74, 76, 77, 78, 79, 80, 81, 83, 84, 85, 86, 87, 88, 92, 94, 95] 
 
 # thresholds of utils.select_units, used only when `units` is null
-years: [2023, 2024, 2025] 
 min_history_days: 365       # first to last reading
 max_offline_share: 0.3      # drop units whose share of offline hours is higher than this threshold
 max_overload_obs: 48        # drop units with more obs higher than 1 (load above connection capacity) threshold
 min_unique_obs: 2           # drop units with 1 constant value for utilization ratio
 time_features: ["hour" ,"quarter", "is_weekday","is_holiday"] # temporal features to be added to the model
 regr_features: ["tmax_above_20"] # additional regressors e.g. demand / weather
-# the test set is every day from test_start on, for all units; the earlier days of each
-# unit are split chronologically into train and val, val being their last val_split share
-test_start: "2025-01-01"
-val_split: 0.15
+
+# the test is run on the last year for all units
+years: [2023, 2024, 2025] 
+# unit- and time-aware split of the remaining years into train and val
 
 # ---- plotting ----------------------------------------------------
 # plot_utils.GROUP_COLORS picks indices 0-8 from this list, so keep at least 9 colours

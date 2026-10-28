@@ -55,8 +55,8 @@ def load_datasets(cfg:SimpleNamespace, val_split:float|None, data_path:Path|None
         regr_df = None
     
     df_processed = process_data(df, cfg, regr_df)
-    last_year = df_processed.index.year < cfg.years[-1]
-    df_main, df_test = df_processed[~last_year], df_processed[~last_year]
+    last_year = df_processed["timestamp"].dt.year == cfg.years[-1]
+    df_main, df_test = df_processed[~last_year], df_processed[last_year]
     
     if val_split is None: 
         val_split = cfg.val_split
