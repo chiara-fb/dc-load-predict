@@ -143,6 +143,7 @@ def fit_chronos(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamesp
 
 
 def summarize(errors: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    #TODO: change this
     """MAE and RMSE pooled over all forecast hours, median of the per-unit MAE and median
     per-unit MAE skill against persistence, on the hours that every model predicted."""
     err = pd.DataFrame({m: e.set_index(["item_id", "origin", "horizon"])["error"]

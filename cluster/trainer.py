@@ -277,7 +277,7 @@ def main() -> None:
     
     # only run 1 epoch for the test
     cfg.epochs = 1
-    train_df, val_df, _ = load_datasets(cfg, 
+    train_df, val_df, _ = load_datasets(cfg, val_split=cfg.val_split,
                                         data_path=args.data_path, 
                                         regr_path=args.regr_path)
 
