@@ -15,9 +15,8 @@ from shared.select import load_sample_data
 from pathlib import Path
 # from cluster.model.encoder_decoder import EncoderDecoder
 from cluster.model.embed_encoder_decoder import EmbedEncoderDecoder
-from matplotlib import pyplot as plt
 import pandas as pd
-import seaborn as sns
+import argparse
 torch.set_default_dtype(torch.float64)
 avail = torch.cuda.is_available()
 device = torch.device('cuda' if avail else 'cpu')
@@ -265,12 +264,21 @@ def main() -> None:
     avail = torch.cuda.is_available()
     device = torch.device("cuda" if avail else "cpu")
 
-    with open("input/config.yaml") as f:
+    args = argparse.ArgumentParser(description="Path to files for training.")
+    args.add_argument("--config", type=str, default="input/config.yaml")
+    args.add_argument("--data_path", type=str, default="input/raw/ukpn-data-centre-demand-profiles.parquet")
+    args.add_argument("--regr_path", type=str, default="input/weather.parquet")
+    args.add_argument("--track", type=bool, default=False)
+
+    with open(args.config) as f:
         cfg = SimpleNamespace(**yaml.safe_load(f))
     
     # only run 1 epoch for the test
     cfg.epochs = 1
-    train_df, val_df, _ = load_datasets(cfg)
+    train_df, val_df, _ = load_datasets(cfg, 
+                                        data_path=args.data_path, 
+                                        regr_path=args.regr_path)
+    
     train_dataset = TensorDataset(train_df, cfg, device)
     val_dataset = TensorDataset(val_df, cfg, device)
     model = EmbedEncoderDecoder(cfg).to_device(device)
@@ -280,9 +288,9 @@ def main() -> None:
         device=device,
         train_dataset=train_dataset,
         val_dataset=val_dataset,
-        track=True, # track=False,
+        track=args.track,
     )
-    ### TODO: Setup repository on Myriad cluster and remove these lines
+
     trainer.train()
 
     model = trainer.model 

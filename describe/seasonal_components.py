@@ -206,7 +206,7 @@ def main() -> None:
     hue = getattr(cfg, "hue", "Type")
 
     fig01, _ = compute_trend(df, meta, palette, hue, rolling_days=args.rolling_days)
-    fig01.savefig(save_path / "01_trend.png")
+    fig01.savefig(save_path / "01_trend.svg")
     fig02, stats02 = compute_seasonal_coefficients(df, weather, meta, palette, hue)
     fig02.savefig(save_path / "02_seasonal_coefficients.svg")
     stats02.to_csv(save_path / "02_seasonal_coefficients.csv")

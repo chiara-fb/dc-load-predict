@@ -20,6 +20,7 @@ import statsmodels.api as sm
 import torch
 from torch.utils.data import DataLoader
 import yaml
+from chronos import Chronos2Pipeline
 from shared.select import load_sample_data
 from shared.data import process_data, generate_index_map, PandasDataset, TensorDataset
 from cluster.model.embed_encoder_decoder import EmbedEncoderDecoder
@@ -118,18 +119,24 @@ def fit_chronos(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamesp
     Parameters:
         chunk: windows sent to predict_df at once (bounds the memory of the long tables)
     """
-    from chronos import Chronos2Pipeline
 
     pipeline = Chronos2Pipeline.from_pretrained("amazon/chronos-2", device_map="cpu")
     errors = {}
     y_true, y_pred = [], []
+
+    chronos_kwargs = {
+        "id_column": "item_id",
+        "timestamp_column": "timestamp",
+        "target": "target",
+        "prediction_length": 24,
+    }
 
     for df in (df_train, df_test):
         dataset = PandasDataset(df, cfg)
         
         for x, y in dataset:
             y_true.append(y)
-            y_pred.append(pipeline.predict_df(x))
+            y_pred.append(pipeline.predict_df(x, **chronos_kwargs))
 
         y_true = pd.concat(y_true).set_index(["timestamp", "item_id"])
         y_pred = pd.concat(y_pred).set_index(["timestamp", "item_id"])
@@ -137,7 +144,6 @@ def fit_chronos(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamesp
     
     return errors["train"], errors["test"]
 
-# ---- evaluation ---------------------------------------------------------------
 
 def summarize(errors: dict[str, pd.DataFrame]) -> pd.DataFrame:
     """MAE and RMSE pooled over all forecast hours, median of the per-unit MAE and median
@@ -175,12 +181,16 @@ def main() -> None:
     last_year = df_processed["timestamp"].dt.year == cfg.years[-1]
     df_train, df_test = df_processed[~last_year], df_processed[last_year]
 
-    errors = {
-        "persistence": fit_persistence(df_train, df_test), 
-        "regression": fit_regression(df_train, df_test, cfg),
-        "encdec": fit_encdec(df_train, df_test, cfg, args.encdec_version),
-        "chronos": fit_chronos(df_train, df_test, cfg)
-        }
+    errors = {}
+
+    # errors["persistence"] = fit_persistence(df_train, df_test)
+    # print("Persistence works")
+    # errors["regression"] = fit_regression(df_train, df_test, cfg)
+    # print("Regression works")
+    errors["chronos"] = fit_chronos(df_train, df_test, cfg)
+    print("Chronos works")
+    errors["encdec"] = fit_encdec(df_train, df_test, cfg, args.encdec_version)
+    print("Encdec works")
 
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=True)
