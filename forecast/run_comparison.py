@@ -177,16 +177,19 @@ def main() -> None:
     df, _ = load_sample_data(args.data_path, cfg)
     regr_df = pd.read_parquet(args.regr_path)[cfg.regr_features]
     df_processed = process_data(df, cfg, regr_df)
+    df_processed["timestamp"] = (df_processed["timestamp"]
+                                 .dt.tz_convert("UTC")
+                                 .dt.tz_localize(None))
     print(df_processed.columns)
     last_year = df_processed["timestamp"].dt.year == cfg.years[-1]
     df_train, df_test = df_processed[~last_year], df_processed[last_year]
 
     errors = {}
 
-    # errors["persistence"] = fit_persistence(df_train, df_test)
-    # print("Persistence works")
-    # errors["regression"] = fit_regression(df_train, df_test, cfg)
-    # print("Regression works")
+    errors["persistence"] = fit_persistence(df_train, df_test)
+    print("Persistence works")
+    errors["regression"] = fit_regression(df_train, df_test, cfg)
+    print("Regression works")
     errors["chronos"] = fit_chronos(df_train, df_test, cfg)
     print("Chronos works")
     errors["encdec"] = fit_encdec(df_train, df_test, cfg, args.encdec_version)
@@ -195,10 +198,10 @@ def main() -> None:
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=True)
 
-    for name, (train_err, test_err) in errors.items():
-        table = summarize(err)
-        print(f"\n{split} ({table.attrs['hours']} forecast hours)")
-        print(table.round(4))
+    # for name, (train_err, test_err) in errors.items():
+    #     table = summarize(err)
+    #     print(f"\n{split} ({table.attrs['hours']} forecast hours)")
+    #     print(table.round(4))
 
 
 if __name__ == "__main__":

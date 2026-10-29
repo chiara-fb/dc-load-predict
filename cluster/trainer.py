@@ -261,12 +261,13 @@ def main() -> None:
     avail = torch.cuda.is_available()
     device = torch.device("cuda" if avail else "cpu")
 
-    args = argparse.ArgumentParser(description="Path to files for training.")
-    args.add_argument("--config", type=str, default="input/config.yaml")
-    args.add_argument("--data_path", type=str, default="input/raw/ukpn-data-centre-demand-profiles.parquet")
-    args.add_argument("--regr_path", type=str, default="input/weather.parquet")
-    args.add_argument("--track", action="store_true")
-    args.add_argument("--verbose", action="store_true")
+    parser = argparse.ArgumentParser(description="Path to files for training.")
+    parser.add_argument("--config", type=str, default="input/config.yaml")
+    parser.add_argument("--data_path", type=str, default="input/raw/ukpn-data-centre-demand-profiles.parquet")
+    parser.add_argument("--regr_path", type=str, default="input/weather.parquet")
+    parser.add_argument("--track", action="store_true")
+    parser.add_argument("--verbose", action="store_true")
+    args = parser.parse_args()
 
     with open(args.config) as f:
         cfg = SimpleNamespace(**yaml.safe_load(f))
