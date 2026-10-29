@@ -21,9 +21,6 @@ torch.set_default_dtype(torch.float64)
 avail = torch.cuda.is_available()
 device = torch.device('cuda' if avail else 'cpu')
 
-with open('input/config.yaml') as f:
-    cfg = SimpleNamespace(**yaml.safe_load(f))
-
 
 def load_datasets(cfg:SimpleNamespace, val_split:float|None, data_path:Path|None=None, regr_path:Path|None=None) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Load the selected units, add the time features (and optional regressors), split
