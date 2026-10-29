@@ -265,20 +265,31 @@ def main() -> None:
     args.add_argument("--config", type=str, default="input/config.yaml")
     args.add_argument("--data_path", type=str, default="input/raw/ukpn-data-centre-demand-profiles.parquet")
     args.add_argument("--regr_path", type=str, default="input/weather.parquet")
-    args.add_argument("--track", type=bool, default=False)
+    args.add_argument("--track", action="store_true")
+    args.add_argument("--verbose", action="store_true")
 
     with open(args.config) as f:
         cfg = SimpleNamespace(**yaml.safe_load(f))
+
+    if args.verbose:
+        print("--- Configuration loaded succesfully ---")
     
     # only run 1 epoch for the test
     cfg.epochs = 1
     train_df, val_df, _ = load_datasets(cfg, 
                                         data_path=args.data_path, 
                                         regr_path=args.regr_path)
+
+    if args.verbose:
+        print("--- Datasets loaded succesfully ---")
     
     train_dataset = TensorDataset(train_df, cfg, device)
     val_dataset = TensorDataset(val_df, cfg, device)
     model = EmbedEncoderDecoder(cfg).to_device(device)
+
+    if args.verbose:
+        print("--- Model loaded succesfully ---")
+
     trainer = Trainer(
         model=model,
         cfg=cfg,
@@ -288,19 +299,24 @@ def main() -> None:
         track=args.track,
     )
 
+    if args.verbose:
+        print("--- Trainer loaded succesfully ---")
+    
     trainer.train()
 
-    model = trainer.model 
-    for name, param in model.named_parameters():
+    if args.verbose: 
+        print("--- Training completed ---")
+    
+    
+    for name, param in trainer.model.named_parameters():
         if "emb_layer" in name:
             emb = param.detach().cpu().numpy()
 
     embeddings_path = Path("output") / "embeddings.pkl"
     pd.DataFrame(emb, columns=cfg.units).to_pickle(embeddings_path)
-    # weights loaded by forecast/run_comparison.py
     torch.save(model.state_dict(), cfg.encdec_weights)
 
-    print("Trainer test finished successfully.")
+
 
 
 if __name__ == "__main__":
