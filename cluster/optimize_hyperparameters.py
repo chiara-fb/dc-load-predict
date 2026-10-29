@@ -15,6 +15,7 @@ import torch
 import yaml
 from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
 from cluster.model.embed_encoder_decoder import EmbedEncoderDecoder
+from tqdm import tqdm
 
 # from model.encoder_embed_decoder import EncoderEmbedDecoder
 from shared.data import TensorDataset

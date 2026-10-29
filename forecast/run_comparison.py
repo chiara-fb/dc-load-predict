@@ -22,8 +22,9 @@ from torch.utils.data import DataLoader
 import yaml
 from chronos import Chronos2Pipeline
 from shared.select import load_sample_data
-from shared.data import process_data, generate_index_map, PandasDataset, TensorDataset
+from shared.data import process_data, DictDataset, TensorDataset
 from cluster.model.embed_encoder_decoder import EmbedEncoderDecoder
+from tqdm import tqdm
 
 
 
@@ -99,13 +100,13 @@ def fit_encdec(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamespa
         y_true, y_pred = [], []
         
         with torch.no_grad():
-            for x, _ in DataLoader(dataset, batch_size=cfg.batch_size):
+            for x, _ in tqdm(DataLoader(dataset, batch_size=cfg.batch_size)):
                 y_pred.append(model(x).squeeze(-1).numpy())
         
         # retrieves the original indices in the dataset
         rows = np.concatenate([np.arange(c, p) for _, c, p in dataset.index_map])
         # use original indices to setup true y
-        y_true = df.iloc[rows].set_index(["timestamp", "item_id"])["target"]
+        y_true = dataset.df.iloc[rows].set_index(["timestamp", "item_id"])["target"]
         # make a pd.Series out of the predictions with the same setup
         y_pred = pd.Series(np.concatenate(y_pred).ravel(), index=y_true.index)
         errors[step] = (y_true - y_pred).abs().dropna()    
@@ -124,22 +125,18 @@ def fit_chronos(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamesp
     errors = {}
     y_true, y_pred = [], []
 
-    chronos_kwargs = {
-        "id_column": "item_id",
-        "timestamp_column": "timestamp",
-        "target": "target",
-        "prediction_length": 24,
-    }
-
-    for df in (df_train, df_test):
-        dataset = PandasDataset(df, cfg)
+    for step, df in zip(["train","test"], (df_train, df_test)):
+        dataset = DictDataset(df, cfg)
         
-        for x, y in dataset:
-            y_true.append(y)
-            y_pred.append(pipeline.predict_df(x, **chronos_kwargs))
+        for context, output in tqdm(dataset):
+            y_true.append(output["target"])
+            y_pred.append(pipeline.predict([context], prediction_length=cfg.out_seq_len))
 
-        y_true = pd.concat(y_true).set_index(["timestamp", "item_id"])
-        y_pred = pd.concat(y_pred).set_index(["timestamp", "item_id"])
+        rows = np.concatenate([np.arange(c, p) for _, c, p in dataset.index_map])
+        # use original indices to setup true y
+        y_true = dataset.df.iloc[rows].set_index(["timestamp", "item_id"])["target"]
+        # make a pd.Series out of the predictions with the same setup
+        y_pred = pd.Series(np.concatenate(y_pred).ravel(), index=y_true.index)
         errors[step] = (y_true - y_pred).abs().dropna()  
     
     return errors["train"], errors["test"]
@@ -186,10 +183,10 @@ def main() -> None:
 
     errors = {}
 
-    errors["persistence"] = fit_persistence(df_train, df_test)
-    print("Persistence works")
-    errors["regression"] = fit_regression(df_train, df_test, cfg)
-    print("Regression works")
+    # errors["persistence"] = fit_persistence(df_train, df_test)
+    # print("Persistence works")
+    # errors["regression"] = fit_regression(df_train, df_test, cfg)
+    # print("Regression works")
     errors["chronos"] = fit_chronos(df_train, df_test, cfg)
     print("Chronos works")
     errors["encdec"] = fit_encdec(df_train, df_test, cfg, args.encdec_version)

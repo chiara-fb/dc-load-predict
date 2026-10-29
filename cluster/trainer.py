@@ -22,7 +22,7 @@ avail = torch.cuda.is_available()
 device = torch.device('cuda' if avail else 'cpu')
 
 
-def load_datasets(cfg:SimpleNamespace, val_split:float|None, data_path:Path|None=None, regr_path:Path|None=None) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def load_datasets(cfg:SimpleNamespace, val_split:float|None=None, data_path:Path|None=None, regr_path:Path|None=None) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Load the selected units, add the time features (and optional regressors), split
     each unit's series chronologically and wrap the three parts as tensor datasets.
     Parameters:

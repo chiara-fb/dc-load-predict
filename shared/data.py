@@ -27,6 +27,7 @@ def process_data(df, cfg: SimpleNamespace, regr_df:pd.DataFrame|None=None, dropn
     df_processed = df.stack().reset_index()
     if dropna:
         df_processed = df_processed.dropna()
+
     # change default column names from load_sample_data
     df_processed = df_processed.rename(columns={0: 'target',
                                       'unit': 'item_id'}) 
@@ -49,6 +50,11 @@ def process_data(df, cfg: SimpleNamespace, regr_df:pd.DataFrame|None=None, dropn
 
         else: 
             raise Exception("Feature must be one of hour, dayofweek, quarter, month, is_weekday or is_holiday.")
+
+    # Makes sure that dataframe is in a format compatible with DictDataset and TensorDataset
+    first = ["timestamp", "item_id", "target"]
+    df_processed = df_processed.sort_values(by="item_id").reset_index(drop=True)
+    df_processed = df_processed[first + [c for c in df_processed.columns if c not in first]]
 
     return df_processed
 
@@ -102,11 +108,11 @@ def generate_index_map(df: pd.DataFrame, context_len: int, pred_len: int) -> lis
     return index_map
 
 
-class PandasDataset(Dataset):
+class DictDataset(Dataset):
     """Creates a Pandas Dataset for the given dataframe and configuration. It generates pd.Series for the context and prediction 
     subsequences based on the specified lengths.
 
-    Compatible with Chronos2Pipeline().predict_df()
+    Compatible with Chronos2Pipeline().predict()
 
     Args:
         df (pd.DataFrame): The input dataframe containing the data.
@@ -114,6 +120,15 @@ class PandasDataset(Dataset):
     """
     def __init__(self, df_processed: pd.DataFrame, cfg:SimpleNamespace):
 
+        if not df_processed["item_id"].is_monotonic_increasing: 
+            df_processed = df_processed.sort_values("item_id")
+            print("Dataframe must be sorted by 'item_id'.")
+
+        first = ['timestamp', 'item_id', 'target']
+        if not all(col == idx for col, idx in zip(df_processed.columns, first)):
+            df_processed = df_processed[first + [c for c in df_processed.columns if c not in first]]
+            print(f"Dataframe columns must begin with {first}.")
+        
         self.df = df_processed
         self.cfg = cfg
         self.in_seq_len = cfg.in_seq_len
@@ -124,14 +139,30 @@ class PandasDataset(Dataset):
         return len(self.index_map)
 
     def __getitem__(self, idx):
-        start_idx, context_idx, pred_idx = self.index_map[idx]        
-        context_df = self.df.iloc[start_idx:context_idx]
-        pred_df = self.df.iloc[context_idx:pred_idx]
+        i, j, k = self.index_map[idx]        
 
-        return context_df, pred_df
+        context, output = {}, {}
+        past_cov, future_cov = {}, {}
+        
+        for col in self.df.columns: 
+            if col == "timestamp":
+                pass
+            elif col == "item_id": 
+                output["item_id"] = self.df.iloc[i]["item_id"]
+            elif col == "target": 
+                context["target"] = self.df.iloc[i:j]["target"].values
+                output["target"] = self.df.iloc[j:k]["target"].values
+            else: 
+                past_cov[col] = self.df.iloc[i:j][col].values
+                future_cov[col] = self.df.iloc[j:k][col].values
+
+        context["past_covariates"] = past_cov
+        context["future_covariates"] = future_cov
+
+        return context, output
 
 
-class TensorDataset(PandasDataset):
+class TensorDataset(DictDataset):
     """Creates a Tensor Dataset for the given dataframe and configuration. It generates tensors for the context and prediction 
     subsequences based on the specified lengths.
 
@@ -145,21 +176,29 @@ class TensorDataset(PandasDataset):
 
     def __init__(self, df_processed: pd.DataFrame, cfg:SimpleNamespace, device):
 
-        df_processed = df_processed.drop(columns=["timestamp"]) # drop timestamp because it cannot be processed
         super().__init__(df_processed, cfg)
-        self.device = device
-        self.df =  torch.tensor(self.df.values).to(self.device)
-        
+        self.device = device        
 
     def __getitem__(self, idx):
        
-        start_idx, context_idx, pred_idx = self.index_map[idx]
-        context_tf = self.df[start_idx:context_idx, 1:]
-        future_tf = self.df[context_idx:pred_idx, 2:]
-        target_tf = self.df[context_idx:pred_idx, [1]]
+        # start_idx, context_idx, pred_idx = self.index_map[idx]
+        # context_tf = self.df[start_idx:context_idx, 1:]
+        # future_tf = self.df[context_idx:pred_idx, 2:]
+        # target_tf = self.df[context_idx:pred_idx, [1]]
+
+        context, output = super()[idx]
+        past_cov =  context["past_covariates"]       
+        future_cov = context["future_covariates"]
+
+        future = torch.cat([torch.tensor(v, device=self.device) for k, v in future_cov])
+        past = torch.cat([
+            torch.tensor(context['target'], device=self.device), 
+            *[torch.tensor(v, device=self.device) for k, v in past_cov],
+            ])
         
-        uid = self.df[start_idx, 0]
-        id_tf = torch.zeros(len(self.cfg.units), device=self.device)
-        id_tf[self.cfg.units.index(uid)] = 1
+        item = torch.zeros(len(self.cfg.units), device=self.device)
+        item[self.cfg.units.index(output["item"])] = 1
+        target = output["target"]
+
         
-        return (context_tf, future_tf, id_tf), target_tf
+        return (past, future, item), target
