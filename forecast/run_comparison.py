@@ -204,30 +204,36 @@ def main() -> None:
     df_train, df_test = df_processed[~last_year], df_processed[last_year]
 
     output = Path(args.output)
-    output.mkdir(parents=True, exist_ok=True)
+    (output / "metrics").mkdir(parents=True, exist_ok=True)
 
-    persistence_summary = fit_persistence(df_train, df_test)
-    persistence_summary.to_csv(output / "metrics" / "persistence.csv")
-    print("Summary for persistence saved.")
-    
-    regr_summary = fit_regression(df_train, df_test, cfg)
-    regr_summary.to_csv(output / "metrics" / "regression.csv")
-    print("Summary for regression saved.")
+    try:
+        persistence_summary = fit_persistence(df_train, df_test)
+        persistence_summary.to_csv(output / "metrics" / "persistence.csv")
+        print("persistence summary saved.")
+    except: 
+        print("persistence fails.")
 
-    chronos_summary = fit_chronos(df_train, df_test, cfg)
-    chronos_summary.to_csv(output / "metrics" / "chronos.csv")
-    print("Summary for chronos saved.")
+    try:
+        regr_summary = fit_regression(df_train, df_test, cfg)
+        regr_summary.to_csv(output / "metrics" / "regression.csv")
+        print("regression summary saved.")
+    except: 
+        print("regression fails.")
 
-    encdec_summary = fit_encdec(df_train, df_test, cfg, args.encdec_version)
-    encdec_summary.to_csv(output / "metrics" / "encdec.csv")
-    print("Summary for chronos saved.")
+    try: 
+        chronos_summary = fit_chronos(df_train, df_test, cfg)
+        chronos_summary.to_csv(output / "metrics" / "chronos.csv")
+        print("chronos summary saved.")
+    except: 
+        print("chronos fails.")
 
+    try:
+        encdec_summary = fit_encdec(df_train, df_test, cfg, args.encdec_version)
+        encdec_summary.to_csv(output / "metrics" / "encdec.csv")
+        print("encdec summary saved.")
+    except: 
+        print("encdec fails.")
 
-
-    # for name, (train_err, test_err) in errors.items():
-    #     table = summarize(err)
-    #     print(f"\n{split} ({table.attrs['hours']} forecast hours)")
-    #     print(table.round(4))
 
 
 if __name__ == "__main__":
