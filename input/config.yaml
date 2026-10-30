@@ -39,6 +39,7 @@ regr_features: ["tmax_above_20"] # additional regressors e.g. demand / weather
 # the test is run on the last year for all units
 years: [2023, 2024, 2025] 
 # unit- and time-aware split of the remaining years into train and val
+val_split: 0.2
 
 # ---- plotting ----------------------------------------------------
 # plot_utils.GROUP_COLORS picks indices 0-8 from this list, so keep at least 9 colours
