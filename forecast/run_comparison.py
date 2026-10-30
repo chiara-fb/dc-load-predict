@@ -29,7 +29,7 @@ from tqdm import tqdm
 
 
 
-def fit_persistence(df_train: pd.DataFrame, df_test: pd.DataFrame) -> tuple:
+def fit_persistence(df_train: pd.DataFrame, df_test: pd.DataFrame) -> dict:
     """Day-ahead persistence: repeat the last out_seq_len hours of the context
     (with a 24h horizon, the same hours of the previous day)."""
 
@@ -40,14 +40,14 @@ def fit_persistence(df_train: pd.DataFrame, df_test: pd.DataFrame) -> tuple:
         y_wide = y_true.unstack("item_id")
         y_pred = y_wide.shift(24, freq="h").stack()
         y_pred = y_pred.reindex(y_true.index)
-        errors[step] = (y_true - y_pred).abs().dropna()
+        errors[step] = y_true - y_pred
                     
-    return errors["train"], errors["test"]
+    return errors
 
 
 
 
-def fit_regression(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamespace) -> tuple:
+def fit_regression(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamespace) -> dict:
     """Informed panel regression: OLS with unit fixed effects on the features of
     regression_design, fitted on the forecast hours of the train windows."""
 
@@ -73,13 +73,13 @@ def fit_regression(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNam
                             cov_kwds={"groups": pd.factorize(unit)[0]})
 
         y_pred = X @ res.params
-        errors[step] = (y_true - y_pred).abs().dropna()
+        errors[step] = y_true - y_pred
     
-    return errors["train"], errors["test"]
+    return errors
 
 
 
-def fit_encdec(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamespace, model_version:str|None) -> tuple:
+def fit_encdec(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamespace, model_version:str|None) -> dict:
     """Encoder-decoder with unit embeddings, with the weights saved by cluster/trainer.py
     (cfg.encdec_weights); cfg must match the training config. The windows are fed through
     TensorDataset, as in training."""
@@ -109,12 +109,12 @@ def fit_encdec(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamespa
         y_true = dataset.df.iloc[rows].set_index(["timestamp", "item_id"])["target"]
         # make a pd.Series out of the predictions with the same setup
         y_pred = pd.Series(np.concatenate(y_pred).ravel(), index=y_true.index)
-        errors[step] = (y_true - y_pred).abs().dropna()    
+        errors[step] = y_true - y_pred        
     
-    return errors["train"], errors["test"]
+    return errors
 
 
-def fit_chronos(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamespace, chunk=200) -> tuple:
+def fit_chronos(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamespace, chunk=200) -> dict:
     """Zero-shot Chronos-2 on the same in_seq_len context as the encoder-decoder. The
     windows come from PandasDataset; each one is passed to predict_df as its own series.
     Parameters:
@@ -123,11 +123,11 @@ def fit_chronos(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamesp
 
     pipeline = Chronos2Pipeline.from_pretrained("amazon/chronos-2", device_map="cpu")
     errors = {}
-    y_pred = []
 
     for step, df in zip(["train","test"], (df_train, df_test)):
         dataset = DictDataset(df, cfg)
         contexts = [dataset[i][0] for i in range(len(dataset))]
+        y_pred = []
         
         for start in tqdm(range(0, len(contexts), chunk)):
             _, mean = pipeline.predict_quantiles(
@@ -141,24 +141,41 @@ def fit_chronos(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamesp
         rows = np.concatenate([np.arange(c, p) for _, c, p in dataset.index_map])
         y_true = dataset.df.iloc[rows].set_index(["timestamp", "item_id"])["target"]
         y_pred = pd.Series(np.concatenate(y_pred), index=y_true.index)
-        errors[step] = (y_true - y_pred).abs().dropna()
+        errors[step] = y_true - y_pred
     
-    return errors["train"], errors["test"]
+    return errors
 
 
-def summarize(errors: dict[str, pd.DataFrame]) -> pd.DataFrame:
-    #TODO: change this
-    """MAE and RMSE pooled over all forecast hours, median of the per-unit MAE and median
-    per-unit MAE skill against persistence, on the hours that every model predicted."""
-    err = pd.DataFrame({m: e.set_index(["item_id", "origin", "horizon"])["error"]
-                        for m, e in errors.items()}).dropna()
-    unit_mae = err.abs().groupby(level="item_id").mean()
-    table = pd.DataFrame({"MAE": err.abs().mean(),
-                          "RMSE": np.sqrt((err ** 2).mean()),
-                          "median unit MAE": unit_mae.median()})
-    if "persistence" in err:
-        table["median unit skill"] = (1 - unit_mae.div(unit_mae["persistence"], axis=0)).median()
-    table.attrs["hours"] = len(err)
+def summarize(err_dict: dict[str, pd.Series], y_true: pd.Series) -> pd.DataFrame:
+    """MAE, RMSE and WAPE of one method per unit and pooled over all units ("all"), for
+    each step and both steps pooled ("all").
+    Parameters:
+        err_dict: {"train": err, "test": err} as returned by the fit_* functions
+        y_true: target indexed by (timestamp, item_id), for the WAPE denominator
+    Returns:
+        rows: units + "all"; columns: (step: train|test|all, metric: MAE|RMSE|WAPE)
+    """
+
+    metrics = lambda df: pd.Series({
+            "MAE": df.err.abs().mean(),
+            "RMSE": np.sqrt(((df.err) ** 2).mean()),
+            "WAPE": df.err.abs().sum() / df.y.abs().sum()
+            })
+
+    y_true = y_true.rename("y")
+    # dropna: hours without a prediction (e.g. the first lags) must not enter the WAPE denominator
+    err = {step: step_err.rename("err").to_frame().join(y_true).dropna()
+           for step, step_err in err_dict.items()}
+    err["all"] = pd.concat(err.values())
+
+    stats = {}
+    for step, step_err in err.items():
+        group_stat = step_err.groupby(level="item_id").apply(metrics)
+        group_stat.loc["all"] = metrics(step_err)
+        stats[step] = group_stat
+
+    table = pd.concat(stats, axis=1).rename_axis(columns=["step", "metric"])
+
     return table
 
 
@@ -186,19 +203,26 @@ def main() -> None:
     last_year = df_processed["timestamp"].dt.year == cfg.years[-1]
     df_train, df_test = df_processed[~last_year], df_processed[last_year]
 
-    errors = {}
-
-    # errors["persistence"] = fit_persistence(df_train, df_test)
-    # print("Persistence works")
-    # errors["regression"] = fit_regression(df_train, df_test, cfg)
-    # print("Regression works")
-    # errors["chronos"] = fit_chronos(df_train, df_test, cfg)
-    # print("Chronos works")
-    errors["encdec"] = fit_encdec(df_train, df_test, cfg, args.encdec_version)
-    print("Encdec works")
-
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=True)
+
+    persistence_summary = fit_persistence(df_train, df_test)
+    persistence_summary.to_csv(output / "metrics" / "persistence.csv")
+    print("Summary for persistence saved.")
+    
+    regr_summary = fit_regression(df_train, df_test, cfg)
+    regr_summary.to_csv(output / "metrics" / "regression.csv")
+    print("Summary for regression saved.")
+
+    chronos_summary = fit_chronos(df_train, df_test, cfg)
+    chronos_summary.to_csv(output / "metrics" / "chronos.csv")
+    print("Summary for chronos saved.")
+
+    encdec_summary = fit_encdec(df_train, df_test, cfg, args.encdec_version)
+    encdec_summary.to_csv(output / "metrics" / "encdec.csv")
+    print("Summary for chronos saved.")
+
+
 
     # for name, (train_err, test_err) in errors.items():
     #     table = summarize(err)
