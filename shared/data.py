@@ -186,19 +186,22 @@ class TensorDataset(DictDataset):
         # future_tf = self.df[context_idx:pred_idx, 2:]
         # target_tf = self.df[context_idx:pred_idx, [1]]
 
-        context, output = super()[idx]
+        context, output = super().__getitem__(idx)
         past_cov =  context["past_covariates"]       
         future_cov = context["future_covariates"]
 
-        future = torch.cat([torch.tensor(v, device=self.device) for k, v in future_cov])
-        past = torch.cat([
+        future = torch.stack([
+            torch.tensor(v, device=self.device) for v in future_cov.values()
+            ], dim=-1)
+        past = torch.stack([
             torch.tensor(context['target'], device=self.device), 
-            *[torch.tensor(v, device=self.device) for k, v in past_cov],
-            ])
+            *[torch.tensor(v, device=self.device) for v in past_cov.values()],
+            ], dim=-1)
         
         item = torch.zeros(len(self.cfg.units), device=self.device)
-        item[self.cfg.units.index(output["item"])] = 1
-        target = output["target"]
+        item[self.cfg.units.index(output["item_id"])] = 1
+        target = torch.tensor(output["target"], device=self.device)
+        target = target.unsqueeze(dim=-1)
 
         
         return (past, future, item), target

@@ -114,7 +114,7 @@ def fit_encdec(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamespa
     return errors["train"], errors["test"]
 
 
-def fit_chronos(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamespace) -> tuple:
+def fit_chronos(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamespace, chunk=200) -> tuple:
     """Zero-shot Chronos-2 on the same in_seq_len context as the encoder-decoder. The
     windows come from PandasDataset; each one is passed to predict_df as its own series.
     Parameters:
@@ -123,21 +123,25 @@ def fit_chronos(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamesp
 
     pipeline = Chronos2Pipeline.from_pretrained("amazon/chronos-2", device_map="cpu")
     errors = {}
-    y_true, y_pred = [], []
+    y_pred = []
 
     for step, df in zip(["train","test"], (df_train, df_test)):
         dataset = DictDataset(df, cfg)
+        contexts = [dataset[i][0] for i in range(len(dataset))]
         
-        for context, output in tqdm(dataset):
-            y_true.append(output["target"])
-            y_pred.append(pipeline.predict([context], prediction_length=cfg.out_seq_len))
+        for start in tqdm(range(0, len(contexts), chunk)):
+            _, mean = pipeline.predict_quantiles(
+                contexts[start:start + chunk],
+                prediction_length=cfg.out_seq_len,
+                quantile_levels=[0.5],
+                batch_size=cfg.batch_size,
+            )
+            y_pred.extend(m.squeeze(0).numpy() for m in mean)
 
         rows = np.concatenate([np.arange(c, p) for _, c, p in dataset.index_map])
-        # use original indices to setup true y
         y_true = dataset.df.iloc[rows].set_index(["timestamp", "item_id"])["target"]
-        # make a pd.Series out of the predictions with the same setup
-        y_pred = pd.Series(np.concatenate(y_pred).ravel(), index=y_true.index)
-        errors[step] = (y_true - y_pred).abs().dropna()  
+        y_pred = pd.Series(np.concatenate(y_pred), index=y_true.index)
+        errors[step] = (y_true - y_pred).abs().dropna()
     
     return errors["train"], errors["test"]
 
@@ -188,8 +192,8 @@ def main() -> None:
     # print("Persistence works")
     # errors["regression"] = fit_regression(df_train, df_test, cfg)
     # print("Regression works")
-    errors["chronos"] = fit_chronos(df_train, df_test, cfg)
-    print("Chronos works")
+    # errors["chronos"] = fit_chronos(df_train, df_test, cfg)
+    # print("Chronos works")
     errors["encdec"] = fit_encdec(df_train, df_test, cfg, args.encdec_version)
     print("Encdec works")
 
