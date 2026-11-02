@@ -33,13 +33,13 @@ def load_datasets(cfg:SimpleNamespace, val_split:float|None=None, data_path:Path
     Returns:
         train_dataset, val_dataset, test_dataset
     """
+    print(f"Loading datasets with val_split={val_split}, data_path={data_path}, regr_path={regr_path}") #TODO: remove this print statement after debugging
 
     if data_path is None: 
         data_path = Path(cfg.data_path)
     
     df, _ = load_sample_data(data_path, cfg)
     regr_features = getattr(cfg, "regr_features", None) 
-    print("--- Data loaded succesfully ---")
 
     if regr_features is not None:     
         if regr_path is None: 
@@ -263,9 +263,9 @@ def main() -> None:
     device = torch.device("cuda" if avail else "cpu")
 
     parser = argparse.ArgumentParser(description="Path to files for training.")
-    parser.add_argument("--config", type=str, default="input/config.yaml")
-    parser.add_argument("--data_path", type=str, default="input/raw/ukpn-data-centre-demand-profiles.parquet")
-    parser.add_argument("--regr_path", type=str, default="input/weather.parquet")
+    parser.add_argument("--config", type=str, default="~/input/config.yaml")
+    parser.add_argument("--data_path", type=str, default="~/input/raw/ukpn-data-centre-demand-profiles.parquet")
+    parser.add_argument("--regr_path", type=str, default="~/input/weather.parquet")
     parser.add_argument("--track", action="store_true")
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()

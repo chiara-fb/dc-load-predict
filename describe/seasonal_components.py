@@ -122,7 +122,7 @@ def compute_seasonal_coefficients(df: pd.DataFrame, weather: pd.DataFrame | None
     ax.grid(False)
     fig.suptitle("Trend, seasonal and temperature effects per data centre")
     handles = group_legend(palette)
-    fig.legend(handles=handles, loc="lower left", ncol=len(handles), frameon=False, bbox_to_anchor=(0.5, 0.01))
+    fig.legend(handles=handles, loc="lower left", ncol=len(handles), frameon=False, bbox_to_anchor=(0.125, 0.01))
     return fig, summary
 
 
@@ -164,13 +164,16 @@ def calendar(df: pd.DataFrame, weather: pd.DataFrame | None) -> plt.Figure:
         ax.grid(False)
     fig.subplots_adjust(top=0.93, bottom=0.17, hspace=0.4)
     # one shared horizontal colorbar below the panels, the hot-day legend to its right
-    cax = fig.add_axes([0.25, 0.06, 0.4, 0.02])
+    # cax = fig.add_axes([0.25, 0.06, 0.4, 0.02])
+    cax = fig.add_axes([0.5, 0.06, 0.4, 0.02])
     fig.colorbar(axes[0, 0].collections[0], cax=cax, orientation="horizontal",
                  label="Fleet median of utilisation / unit's own mean")
     if weather is not None:
         hot_handle = Patch(facecolor="none", edgecolor="gold", linewidth=2,
                            label="Maximum daily temperature above 20 °C")
-        fig.legend(handles=[hot_handle], loc="center left", bbox_to_anchor=(0.68, 0.07), frameon=False)
+        # fig.legend(handles=[hot_handle], loc="center left", bbox_to_anchor=(0.68, 0.07), frameon=False)
+        fig.legend(handles=[hot_handle], loc="center left", bbox_to_anchor=(0.125, 0.07), frameon=False)
+
     # fig.suptitle("Fleet-wide utilisation by day (red = busier than usual, blue = quieter)", y=0.97)
     fig.suptitle("Median utilisation rate")
     return fig

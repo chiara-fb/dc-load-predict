@@ -53,7 +53,7 @@ def process_data(df, cfg: SimpleNamespace, regr_df:pd.DataFrame|None=None, dropn
 
     # Makes sure that dataframe is in a format compatible with DictDataset and TensorDataset
     first = ["timestamp", "item_id", "target"]
-    df_processed = df_processed.sort_values(by="item_id").reset_index(drop=True)
+    df_processed = df_processed.sort_values(by=["item_id", "timestamp"]).reset_index(drop=True)
     df_processed = df_processed[first + [c for c in df_processed.columns if c not in first]]
 
     return df_processed

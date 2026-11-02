@@ -186,6 +186,7 @@ def main() -> None:
     parser.add_argument("--regr_path", type=str, default="input/weather.parquet")
     parser.add_argument("--encdec_version", type=str, default=None)
     parser.add_argument("--output", type=str, default="output/forecasts")
+    parser.add_argument("--verbose", action="store_true")
 
     args = parser.parse_args()
 
@@ -216,15 +217,15 @@ def main() -> None:
     y_true = df_processed.set_index(["timestamp", "item_id"])["target"]
 
     for name, val in kwargs.items():
-        print(f"Fitting {name}...")
+        print(f"Fitting {name}...") if args.verbose else None
         try:
             func = globals()[f"fit_{name}"]
             err = func(df_train, df_test, **val)
             err_summary = summarize(err, y_true)
             err_summary.to_csv(output / "metrics" / f"{name}.csv")
-            print(f"{name} summary saved.")
+            print(f"{name} summary saved.") if args.verbose else None
         except Exception as e:
-            print(f"{name} fails: {e}")
+            print(f"{name} fails: {e}") if args.verbose else None
 
 
 
