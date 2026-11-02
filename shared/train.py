@@ -1,7 +1,9 @@
 import torch
 import pandas as pd
 import matplotlib.pyplot as plt
+from shared.plot import build_palette
 from types import SimpleNamespace
+
 
 def prettify_config(d: dict) -> str:
     """Transforms the config dictionary into a markdown table compatible
@@ -18,12 +20,26 @@ def prettify_config(d: dict) -> str:
     return table
 
 
-def hex_to_rgb(hex_code: str) -> torch.tensor:
+def to_image(hex_code: str, shape: str, size: int = 10) -> torch.tensor:
     """Converts a hex code to an RGB tensor."""
 
     hex_code = hex_code.lstrip("#")
     rgb = tuple(int(hex_code[i : i + 2], 16) for i in (0, 2, 4))
-    rgb_tensor = torch.tensor(rgb, dtype=torch.float32) / 255.0
+    rgb_tensor = torch.Tensor(rgb, dtype=torch.float32) / 255.0
+
+    shape_mask = { 
+        'o': lambda x,y: x**2 + y**2 <= 1,
+        'd': lambda x,y: (abs(x) + abs(y)) <= 1,
+        's': lambda x,y: (abs(x) <= 1) * (abs(y) <= 1)
+        }
+
+    square = torch.linspace(-1, 1, size)
+    x, y = torch.meshgrid(square, square, indexing='ij')
+    mask = shape_mask.get(shape, lambda x, y: torch.zeros_like(x, dtype=torch.bool))
+    shape_tensor = mask(x, y).float().unsqueeze(0).repeat(3, 1, 1)
+    rgb_tensor = rgb_tensor.view(3, 1, 1).repeat(1, size, size)
+    rgb_tensor = rgb_tensor * shape_tensor
+
     return rgb_tensor
 
 def plot_mae_loss(test_dict:dict, cfg:SimpleNamespace) -> tuple[plt.Figure, pd.Series, pd.Series]:
@@ -35,3 +51,35 @@ def plot_mae_loss(test_dict:dict, cfg:SimpleNamespace) -> tuple[plt.Figure, pd.S
     ax0.set_title("Average MAE loss")
     ax1.set_title("Hours in the test dataset")
     return fig, avg_loss, sample_size
+
+
+def generate_label_img(cfg:SimpleNamespace, metadata:pd.DataFrame|None, size:int=10) -> torch.tensor:
+    """Generates a label image for TensorBoard embedding visualization.
+    Parameters:
+        cfg: configuration object containing unit names and visualization settings
+        metadata: dictionary or DataFrame containing unit metadata
+        size: size of the generated images
+    Returns:
+        label_img: torch.tensor of shape (len(units), 3, size, size) containing RGB images for each unit"""
+    
+    if metadata is None:
+        label_img=torch.stack(
+            [torch.tensor([1.0, 0.0, 0.0]) for u in cfg.units]).view(-1, 3, 1, 1).repeat(1, 1, size, size),
+
+        return label_img
+
+    palette = build_palette(metadata, cfg)
+    hue = getattr(cfg, "hue", "Type")  # Default to "Type" if not specified
+    mark = "Voltage" if hue == "Type" else "Type"  # Use the other attribute for shape
+    unique_marks = metadata[mark].unique()
+    shapes = dict(zip(unique_marks, ['o', 'd', 's']))  # Assign shapes to unique marks
+
+    label_img = torch.zeros((len(cfg.units), 3, size, size), dtype=torch.float32)
+    
+    for i, unit in enumerate(cfg.units):
+        hex_color = palette[metadata.loc[unit, hue]]
+        shape = shapes[metadata.loc[unit, mark]]
+        img = to_image(hex_color, shape, size)
+        label_img[i] = img
+
+    return label_img

@@ -9,7 +9,7 @@ from torch.utils.data import Dataset
 from types import SimpleNamespace
 import yaml
 from torchmetrics.regression import MeanAbsoluteError, R2Score
-from shared.train import *
+from shared.train import prettify_config, generate_label_img
 from shared.data import TensorDataset, train_val_split, process_data
 from shared.select import load_sample_data
 from pathlib import Path
@@ -33,7 +33,6 @@ def load_datasets(cfg:SimpleNamespace, val_split:float|None=None, data_path:Path
     Returns:
         train_dataset, val_dataset, test_dataset
     """
-    print(f"Loading datasets with val_split={val_split}, data_path={data_path}, regr_path={regr_path}") #TODO: remove this print statement after debugging
 
     if data_path is None: 
         data_path = Path(cfg.data_path)
@@ -54,15 +53,11 @@ def load_datasets(cfg:SimpleNamespace, val_split:float|None=None, data_path:Path
     df_processed = process_data(df, cfg, regr_df)
     last_year = df_processed["timestamp"].dt.year == cfg.years[-1]
     df_main, df_test = df_processed[~last_year], df_processed[last_year]
-
-    print("Data processed. Splitting into train and validation sets...") #TODO: remove this print statement after debugging
     
     if val_split is None: 
         val_split = cfg.val_split
     
     df_train, df_val = train_val_split(df_main, val_split=val_split)
-
-    print("Datasets split completed. Returning train, validation, and test sets.") #TODO: remove this print statement after debugging
 
     return df_train, df_val, df_test 
 
@@ -105,6 +100,7 @@ class Trainer:
                  device:torch.device,
                  train_dataset:Dataset, 
                  val_dataset:Dataset=None,
+                 unit_metadata:dict|pd.DataFrame=None,
                  writer_dir:str=None,
                  track:bool=True):
         """Parameters:
@@ -120,6 +116,7 @@ class Trainer:
         self.device = device
         self.train_dataset = train_dataset
         self.val_dataset = val_dataset
+        self.unit_metadata = unit_metadata
 
         for key, val in vars(self.cfg).items():
             setattr(self, key, val)
@@ -147,7 +144,6 @@ class Trainer:
         r2_score = R2Score().to(self.device)
         
         return loss, mae(*output), r2_score(*output)
-
 
     
     def train_step(self, X, Y):
@@ -240,11 +236,14 @@ class Trainer:
                     emb_layer,
                     metadata=self.cfg.units,
                     global_step=epoch,
-                    label_img=torch.stack(
-                        [torch.tensor([1.0, 0.0, 0.0]) for unit in self.cfg.units]
-                    )
-                    .view(-1, 3, 1, 1)
-                    .repeat(1, 1, 10, 10),
+                    # label_img=torch.stack(
+                    #     [torch.tensor([1.0, 0.0, 0.0]) for unit in self.cfg.units]
+                    # )
+                    # .view(-1, 3, 1, 1)
+                    # .repeat(1, 1, 10, 10),
+                    label_img=generate_label_img(self.cfg, 
+                                                 metadata=self.unit_metadata,
+                                                 size=10),
                 )
 
             self.log_metrics({"Epoch/loss": avg_loss / train_size,
@@ -270,8 +269,8 @@ def main() -> None:
     parser.add_argument("--config", type=str, default="input/config.yaml")
     parser.add_argument("--data_path", type=str, default="input/raw/ukpn-data-centre-demand-profiles.parquet")
     parser.add_argument("--regr_path", type=str, default="input/weather.parquet")
-    parser.add_argument("--track", action="store_true")
     parser.add_argument("--verbose", action="store_true")
+    parser.add_argument("--test", action="store_true", help="If set, does not log to TensorBoard.")
     args = parser.parse_args()
 
     with open(args.config) as f:
@@ -281,7 +280,7 @@ def main() -> None:
         print("--- Configuration loaded succesfully ---")
     
     # only run 1 epoch for the test
-    cfg.epochs = 1
+    cfg.epochs = 1 if args.test else cfg.epochs
     train_df, val_df, _ = load_datasets(cfg, val_split=cfg.val_split,
                                         data_path=args.data_path, 
                                         regr_path=args.regr_path)
@@ -302,7 +301,7 @@ def main() -> None:
         device=device,
         train_dataset=train_dataset,
         val_dataset=val_dataset,
-        track=args.track,
+        track=not args.test,
     )
 
     if args.verbose:

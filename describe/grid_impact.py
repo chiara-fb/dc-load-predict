@@ -267,15 +267,15 @@ def main() -> None:
     demand = demand.resample(df.index.freq).mean().reindex(df.index).interpolate(limit=4)
 
     fig01, s01 = plot_daily_load_factors(df, meta, palette, hue)
-    fig01.savefig(save_path / "01_load_factor.png")
+    fig01.savefig(save_path / "01_load_factor.svg")
     fig02, s02 = episode_length(df, meta, palette, hue, threshold=getattr(cfg, "peak_threshold", 1))
-    fig02.savefig(save_path / "02_episode_length.png")
+    fig02.savefig(save_path / "02_episode_length.svg")
     fig03, s03 = system_correlation(df, demand, meta, palette, hue)
-    fig03.savefig(save_path / "03_system_correlation.png")
+    fig03.savefig(save_path / "03_system_correlation.svg")
     fig04, s04 = forecastability(df, meta, palette, hue)
-    fig04.savefig(save_path / "04_forecastability.png")
+    fig04.savefig(save_path / "04_forecastability.svg")
     fig05, s05 = load_factor_vs_correlation(df, demand, meta, palette, hue)
-    fig05.savefig(save_path / "05_load_factor_vs_correlation.png")
+    fig05.savefig(save_path / "05_load_factor_vs_correlation.svg")
 
     # one row per (year, unit), the columns of every step side by side
     metrics = pd.concat([s for s in (s01, s02, s03, s04, s05) if s is not None], axis=1)
