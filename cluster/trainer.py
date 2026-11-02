@@ -39,6 +39,7 @@ def load_datasets(cfg:SimpleNamespace, val_split:float|None=None, data_path:Path
     
     df, _ = load_sample_data(data_path, cfg)
     regr_features = getattr(cfg, "regr_features", None) 
+    print("--- Data loaded succesfully ---")
 
     if regr_features is not None:     
         if regr_path is None: 

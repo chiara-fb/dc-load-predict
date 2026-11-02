@@ -206,33 +206,26 @@ def main() -> None:
     output = Path(args.output)
     (output / "metrics").mkdir(parents=True, exist_ok=True)
 
-    try:
-        persistence_summary = fit_persistence(df_train, df_test)
-        persistence_summary.to_csv(output / "metrics" / "persistence.csv")
-        print("persistence summary saved.")
-    except: 
-        print("persistence fails.")
+    kwargs = {
+        "persistence": {},
+        "regression": {"cfg": cfg},
+        "chronos": {"cfg": cfg},
+        "encdec": {"cfg": cfg, "model_version": args.encdec_version}
+    }
 
-    try:
-        regr_summary = fit_regression(df_train, df_test, cfg)
-        regr_summary.to_csv(output / "metrics" / "regression.csv")
-        print("regression summary saved.")
-    except: 
-        print("regression fails.")
+    y_true = df_processed.set_index(["timestamp", "item_id"])["target"]
 
-    try: 
-        chronos_summary = fit_chronos(df_train, df_test, cfg)
-        chronos_summary.to_csv(output / "metrics" / "chronos.csv")
-        print("chronos summary saved.")
-    except: 
-        print("chronos fails.")
+    for name, val in kwargs.items():
+        print(f"Fitting {name}...")
+        try:
+            func = globals()[f"fit_{name}"]
+            err = func(df_train, df_test, **val)
+            err_summary = summarize(err, y_true)
+            err_summary.to_csv(output / "metrics" / f"{name}.csv")
+            print(f"{name} summary saved.")
+        except Exception as e:
+            print(f"{name} fails: {e}")
 
-    try:
-        encdec_summary = fit_encdec(df_train, df_test, cfg, args.encdec_version)
-        encdec_summary.to_csv(output / "metrics" / "encdec.csv")
-        print("encdec summary saved.")
-    except: 
-        print("encdec fails.")
 
 
 
