@@ -122,7 +122,8 @@ def compute_seasonal_coefficients(df: pd.DataFrame, weather: pd.DataFrame | None
     ax.grid(False)
     fig.suptitle("Trend, seasonal and temperature effects per data centre")
     handles = group_legend(palette)
-    fig.legend(handles=handles, loc="lower left", ncol=len(handles), frameon=False, bbox_to_anchor=(0.125, 0.01))
+    # fig.legend(handles=handles, loc="lower left", ncol=len(handles), frameon=False, bbox_to_anchor=(0.125, 0.01))
+    fig.legend(handles=handles, loc="lower left", ncol=len(handles), frameon=False, bbox_to_anchor=(0.01, 0.01))
     return fig, summary
 
 
@@ -141,7 +142,8 @@ def calendar(df: pd.DataFrame, weather: pd.DataFrame | None) -> plt.Figure:
     deviation = float(np.nanpercentile((median - 1).abs(), 98))
     print("Deviation:", deviation)
     years = df.index.year.unique()
-    fig, axes = plt.subplots(len(years), 1, figsize=(16, 2.8 * len(years)), squeeze=False)
+    # fig, axes = plt.subplots(len(years), 1, figsize=(16, 2.8 * len(years)), squeeze=False)
+    fig, axes = plt.subplots(len(years), 1, figsize=(16, 3 * len(years)), squeeze=False)
     for ax, year in zip(axes[:, 0], years):
         days = median[median.index.year == year]
         jan1 = pd.Timestamp(year=year, month=1, day=1)
@@ -165,7 +167,7 @@ def calendar(df: pd.DataFrame, weather: pd.DataFrame | None) -> plt.Figure:
     fig.subplots_adjust(top=0.93, bottom=0.17, hspace=0.4)
     # one shared horizontal colorbar below the panels, the hot-day legend to its right
     # cax = fig.add_axes([0.25, 0.06, 0.4, 0.02])
-    cax = fig.add_axes([0.5, 0.06, 0.4, 0.02])
+    cax = fig.add_axes([0.4, 0.06, 0.4, 0.02])
     fig.colorbar(axes[0, 0].collections[0], cax=cax, orientation="horizontal",
                  label="Fleet median of utilisation / unit's own mean")
     if weather is not None:

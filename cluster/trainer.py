@@ -54,11 +54,15 @@ def load_datasets(cfg:SimpleNamespace, val_split:float|None=None, data_path:Path
     df_processed = process_data(df, cfg, regr_df)
     last_year = df_processed["timestamp"].dt.year == cfg.years[-1]
     df_main, df_test = df_processed[~last_year], df_processed[last_year]
+
+    print("Data processed. Splitting into train and validation sets...") #TODO: remove this print statement after debugging
     
     if val_split is None: 
         val_split = cfg.val_split
     
     df_train, df_val = train_val_split(df_main, val_split=val_split)
+
+    print("Datasets split completed. Returning train, validation, and test sets.") #TODO: remove this print statement after debugging
 
     return df_train, df_val, df_test 
 
@@ -263,9 +267,9 @@ def main() -> None:
     device = torch.device("cuda" if avail else "cpu")
 
     parser = argparse.ArgumentParser(description="Path to files for training.")
-    parser.add_argument("--config", type=str, default="~/input/config.yaml")
-    parser.add_argument("--data_path", type=str, default="~/input/raw/ukpn-data-centre-demand-profiles.parquet")
-    parser.add_argument("--regr_path", type=str, default="~/input/weather.parquet")
+    parser.add_argument("--config", type=str, default="input/config.yaml")
+    parser.add_argument("--data_path", type=str, default="input/raw/ukpn-data-centre-demand-profiles.parquet")
+    parser.add_argument("--regr_path", type=str, default="input/weather.parquet")
     parser.add_argument("--track", action="store_true")
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
