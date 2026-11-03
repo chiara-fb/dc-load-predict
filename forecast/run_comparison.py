@@ -184,6 +184,7 @@ def main() -> None:
     parser.add_argument("--config", type=str, default="input/config.yaml")
     parser.add_argument("--data_path", type=str, default="input/raw/ukpn-data-centre-demand-profiles.parquet")
     parser.add_argument("--regr_path", type=str, default="input/weather.parquet")
+    parser.add_argument("--only_steps", type=str, nargs="+", default=False)
     parser.add_argument("--encdec_version", type=str, default=None)
     parser.add_argument("--output", type=str, default="output/forecasts")
     parser.add_argument("--verbose", action="store_true")
@@ -217,6 +218,10 @@ def main() -> None:
     y_true = df_processed.set_index(["timestamp", "item_id"])["target"]
 
     for name, val in kwargs.items():
+        if args.only_steps and name not in args.only_steps:
+            print(f"Skipping {name}...") if args.verbose else None
+            continue
+        
         print(f"Fitting {name}...") if args.verbose else None
         try:
             func = globals()[f"fit_{name}"]

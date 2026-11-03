@@ -299,7 +299,8 @@ def main() -> None:
         model=model,
         cfg=cfg,
         device=device,
-        train_dataset=train_dataset,
+        # train_dataset=train_dataset,
+        train_dataset=val_dataset, # TODO: remove after testing
         val_dataset=val_dataset,
         track=not args.test,
     )
