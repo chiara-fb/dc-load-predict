@@ -56,6 +56,10 @@ def parse_args() -> tuple[argparse.Namespace, dict[str, list]]:
         "--timeout", type=int, default=3600 * 5,
         help="Stop the study after this many seconds. Set to 0 to disable.",
     )
+    parser.add_argument(
+        "--verbose", action="store_true",
+        help="Print more logging output during training.",
+    )
     args, extra = parser.parse_known_args()
 
     search_space: dict[str, list] = {}
@@ -196,6 +200,9 @@ def main() -> None:
 
     with open(args.config) as f:
         cfg = SimpleNamespace(**yaml.safe_load(f))
+
+    if args.verbose:
+        print("--- Configuration loaded succesfully ---")
 
     DEFAULTS = {
         "rnn_layers": [2],

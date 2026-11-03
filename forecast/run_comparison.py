@@ -208,7 +208,7 @@ def main() -> None:
     df_train, df_test = df_processed[~last_year], df_processed[last_year]
 
     output = Path(args.output)
-    (output / "metrics").mkdir(parents=True, exist_ok=True)
+    output.mkdir(parents=True, exist_ok=True)
 
     kwargs = {
         "persistence": {},
