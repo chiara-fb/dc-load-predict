@@ -1,7 +1,7 @@
 """
   * Each model is fitted on one year of hourlydata
   * Units: of those selected in the config (cfg.units, or select_units with the thresholds
-    of cfg.selection; see utils.select.select_units), the ones with at least 95% of their
+    of cfg.selection; see shared.select.select_units), the ones with at least 95% of their
     hours in every one of the three years and
     a non-constant series, so all years cluster the same units. 95% instead of 99%
     because fleet-wide gaps alone are about 1.3% of the hours; gaps (up to about 9 days)

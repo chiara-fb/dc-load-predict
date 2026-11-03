@@ -6,15 +6,14 @@ Analyzing hourly consumption of data centres in the UK.
 
 ```
 dc-load-predict/
-├── utils/
+├── shared/
 │   ├── select.py                     # data loading and unit selection (run it to print the selected units)
-│   ├── weather.py                    # daily Meteostat weather, cleaned and indexed by UK local date
 │   ├── plot.py                       # group palette, legends and heatmap side bars
-│   ├── data.py                       # train/val/test split, subsequence index maps, Dataset classes
+│   ├── data.py                       # feature table, train/val split, subsequence index maps, Dataset classes
 │   └── train.py                      # config formatting, MAE loss plots, colour helpers
 ├── describe/
 │   ├── statistical_analysis.py       # statistics on hourly DC usage (overview, distribution, correlation, partial autocorrelation)
-│   ├── temporal_components.py        # fleet trend over time, STL seasonal strength (daily/weekly/monthly), fleet-wide calendar
+│   ├── seasonal_components.py        # fleet trend over time, trend and seasonal coefficients per unit, fleet-wide calendar
 │   ├── grid_impact.py                # how DCs impact the electricity grid (peakiness, correlation with system load, forecastability)
 │   └── interactive_explorer.py       # Dash app to browse the utilisation of each unit and group
 ├── cluster/
@@ -25,12 +24,21 @@ dc-load-predict/
 │   ├── time_series_clustering.py     # cluster units on 1y of hourly data (DTW k-medoids, dilated-RNN autoencoder), best no. of clusters by silhouette score
 │   ├── trainer.py                    # training loop, logging, early stopping
 │   └── optimize_hyperparameters.py   # optuna hyperparameter search entry point
-├── input/                            # data, config (untracked)
+├── forecast/
+│   └── run_comparison.py             # compare day-ahead forecasts of persistence, panel regression, encoder-decoder and Chronos-2
+├── input/
+│   ├── raw/                          # raw data (untracked)
+│   ├── config.yaml
+│   ├── transform_raw_data.py         # turn the raw demand and weather data into demand.parquet and weather.parquet
+│   ├── demand.parquet                # (untracked)
+│   └── weather.parquet               # (untracked)
 ├── output/                           # logs, plots, csv (untracked)
+├── runs/                             # TensorBoard logs (untracked)
 ├── notebooks/
 │   └── data_analysis.ipynb           # exploratory analysis of demand data
-├── pyproject.toml                    # makes utils/ and cluster/ installable packages
+├── pyproject.toml                    # makes shared/, cluster/ and forecast/ installable packages
 ├── requirements.txt
+├── TODO.md
 └── README.md
 ```
 
@@ -41,7 +49,7 @@ pip install -r requirements.txt
 pip install -e .
 ```
 
-The editable install (`-e`) makes `utils` and `cluster` importable from every script, so they can be run from the repo root, e.g. `python describe/grid_impact.py`.
+The editable install (`-e`) makes `shared`, `cluster` and `forecast` importable from every script, so they can be run from the repo root, e.g. `python describe/grid_impact.py`.
 
 ## Raw data sources
 

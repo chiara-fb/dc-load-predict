@@ -47,7 +47,7 @@ def parse_args() -> tuple[argparse.Namespace, dict[str, list]]:
     # by default, use data path and regr path as in the config file
     parser.add_argument("--data_path", type=str, default=None)
     parser.add_argument("--regr_path", type=str, default=None)
-    parser.add_argument("--output-dir", type=Path, default="output/hyperparameter_search")
+    parser.add_argument("--output", type=Path, default="runs/hyperparameter_search")
     parser.add_argument(
         "--n-trials", type=int, default=None,
         help="Run at most this many grid points. Defaults to the full grid.",
@@ -94,7 +94,7 @@ class Objective:
     """Optuna objective that trains one model per trial and reports val loss.
 
     Tracks the best trial seen so far and persists its model weights to
-    `output_dir/best_model.pt`, overwriting the file whenever a new trial
+    `output/best_model.pt`, overwriting the file whenever a new trial
     improves on the previous best validation loss.
     """
 
@@ -208,7 +208,7 @@ def main() -> None:
 
     torch.set_default_dtype(torch.float64)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    args.output_dir.mkdir(parents=True, exist_ok=True)
+    args.output.mkdir(parents=True, exist_ok=True)
 
     logger.info("Loading datasets from %s", cfg.data_path)
 
@@ -216,14 +216,14 @@ def main() -> None:
     train_dataset = TensorDataset(train_df, cfg, device)
     val_dataset = TensorDataset(val_df, cfg, device)
 
-    objective = Objective(cfg, search_space, train_dataset, val_dataset, device, args.output_dir)
+    objective = Objective(cfg, search_space, train_dataset, val_dataset, device, args.output)
     study = optuna.create_study(direction="minimize", sampler=optuna.samplers.GridSampler(search_space))
     study.optimize(objective, n_trials=args.n_trials, timeout=args.timeout or None)
 
     logger.info("Best trial params: %s", study.best_trial.params)
     logger.info("Best validation loss: %.5f", objective.best_loss)
 
-    embeddings_path = save_best_embeddings(objective.best_cfg, objective.best_model_path, args.output_dir, device)
+    embeddings_path = save_best_embeddings(objective.best_cfg, objective.best_model_path, args.output, device)
     logger.info(
         "Saved best model to %s and embeddings to %s", objective.best_model_path, embeddings_path
     )

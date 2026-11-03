@@ -64,17 +64,19 @@ def load_datasets(cfg:SimpleNamespace, val_split:float|None=None, data_path:Path
 
 class Trainer:
     def init_writer(self, writer_dir):
-        writer_dir = "//".join(
-            [
-                "runs",
-                "train",
-                (
-                    writer_dir
-                    if writer_dir is not None
-                    else dt.today().strftime("%Y%m%d%H%M%S")
-                ),
-            ]
-        )
+        # writer_dir = "//".join(
+        #     [
+        #         "runs",
+        #         "train",
+        #         (
+        #             writer_dir
+        #             if writer_dir is not None
+        #             else Path("runs"dt.today().strftime("%Y%m%d%H%M%S")
+        #         ),
+        #     ]
+        # )
+        if writer_dir is None:
+            writer_dir = "//".join(["runs", dt.today().strftime("%Y%m%d%H%M%S")])
         self.writer = SummaryWriter(writer_dir)
         self.writer.add_text("Model config", prettify_config(self.model.cfg.__dict__))
         self.writer.add_text("Train config", prettify_config(self.cfg.__dict__))
@@ -83,7 +85,7 @@ class Trainer:
         self.train_dataloader = DataLoader(
             train_dataset,
             batch_size=self.batch_size,
-            shuffle=self.shuffle,
+            shuffle=True,
             generator=torch.manual_seed(self.seed),
         )
         if self.val_split:
@@ -91,6 +93,7 @@ class Trainer:
             self.val_dataloader = DataLoader(
                 val_dataset,
                 batch_size=self.batch_size,
+                shuffle=True,  
                 generator=torch.manual_seed(self.seed),
             )
         
@@ -100,23 +103,22 @@ class Trainer:
                  device:torch.device,
                  train_dataset:Dataset, 
                  val_dataset:Dataset=None,
-                 unit_metadata:dict|pd.DataFrame=None,
+                 metadata:dict|pd.DataFrame=None,
                  writer_dir:str=None,
-                 track:bool=True):
+                 test:bool=False):
         """Parameters:
             writer_dir: name of the TensorBoard run under runs/train/ (defaults
                 to a timestamp)
-            track: if False, nothing is logged to TensorBoard (no writer or
-                run directory is created) and writer_dir is ignored
+            test: if True, no TensorBoard logging is done (useful for testing the Trainer)
         """
 
         self.model = model
-        self.track = track
+        self.test = test
         self.cfg = cfg
         self.device = device
         self.train_dataset = train_dataset
         self.val_dataset = val_dataset
-        self.unit_metadata = unit_metadata
+        self.metadata = metadata
 
         for key, val in vars(self.cfg).items():
             setattr(self, key, val)
@@ -132,7 +134,7 @@ class Trainer:
         self.init_dataloaders(train_dataset, val_dataset)
         self.writer_dir = writer_dir
         self.writer = None
-        if self.track:
+        if not self.test:
             self.init_writer(writer_dir)
         
 
@@ -173,13 +175,13 @@ class Trainer:
         return stop, current_loss
 
     def log_metrics(self, metrics_dict, step):
-        if not self.track:
+        if self.test:
             return
         for name, val in metrics_dict.items():
             self.writer.add_scalar(name, val, step)
 
     def logout(self):
-        if self.track:
+        if not self.test:
             self.writer.flush()
         return self.model
 
@@ -199,9 +201,9 @@ class Trainer:
                     batch[-1],
                 )  # this is needed for compatibility with pbar
                 loss, mae, r2 = self.train_step(*X_batch, Y_batch)
-                avg_loss += loss
-                avg_mae += mae
-                avg_r2 += r2
+                avg_loss += loss.item()
+                avg_mae += mae.item()
+                avg_r2 += r2.item()
                 desc = f"Epoch:{epoch} - Avg loss:{(avg_loss/(i+1)):.5f}"
 
                 if self.val_split and i % self.val_steps == 0 and i != 0:
@@ -215,7 +217,7 @@ class Trainer:
                     early_stop, prev_loss = self.early_stopping(eval_loss, prev_loss)
                     j += 1
                     if early_stop:
-                        self.logout()
+                        return self.logout()  
 
                 pbar.set_description(desc)
                 self.log_metrics(        
@@ -224,25 +226,19 @@ class Trainer:
                          "Train/R2": r2}, i + train_size * epoch)
 
             #should only add embeddings if the model contains them
-            if self.track and "Embed" in str(type(self.model)):
+            if not self.test and "Embed" in str(type(self.model)):
                 emb_layer = (
                     self.model.encoder.emb_layer.weight.detach().T
                     if "EmbedEncoderDecoder" in str(type(self.model))
                     else self.model.decoder_cell.emb_layer.weight.detach().T
                 )
 
-            #TODO: add DC metadata (Voltage, Type) to the embeddings
                 self.writer.add_embedding(
                     emb_layer,
                     metadata=self.cfg.units,
                     global_step=epoch,
-                    # label_img=torch.stack(
-                    #     [torch.tensor([1.0, 0.0, 0.0]) for unit in self.cfg.units]
-                    # )
-                    # .view(-1, 3, 1, 1)
-                    # .repeat(1, 1, 10, 10),
                     label_img=generate_label_img(self.cfg, 
-                                                 metadata=self.unit_metadata,
+                                                 metadata=self.metadata,
                                                  size=10),
                 )
 
@@ -256,7 +252,7 @@ class Trainer:
 def main() -> None:
     """Test run of Trainer on the units picked by load_sample_data. Verifies the
     Trainer can build its dataloaders, run training/validation steps and complete
-    the epochs without error. Nothing is logged to TensorBoard (track=False).
+    the epochs without error. Nothing is logged to TensorBoard (test=True).
     Run from the repo root:
 
         python cluster/trainer.py
@@ -281,9 +277,11 @@ def main() -> None:
     
     # only run 1 epoch for the test
     cfg.epochs = 1 if args.test else cfg.epochs
+    
     train_df, val_df, _ = load_datasets(cfg, val_split=cfg.val_split,
                                         data_path=args.data_path, 
                                         regr_path=args.regr_path)
+    _, metadata = load_sample_data(args.data_path, cfg)
 
     if args.verbose:
         print("--- Datasets loaded succesfully ---")
@@ -299,10 +297,10 @@ def main() -> None:
         model=model,
         cfg=cfg,
         device=device,
-        # train_dataset=train_dataset,
-        train_dataset=val_dataset, # TODO: remove after testing
+        train_dataset=train_dataset,
         val_dataset=val_dataset,
-        track=not args.test,
+        test=args.test,
+        metadata=metadata
     )
 
     if args.verbose:

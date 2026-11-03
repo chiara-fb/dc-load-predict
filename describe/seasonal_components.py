@@ -3,7 +3,7 @@ fleet trend over time, trend and seasonal coefficients per unit and the fleet-wi
 
 Data loading and plot styling follow statistical_analysis.py. Run from the repo root:
 
-    python describe/temporal_components.py
+    python describe/seasonal_components.py
 """
 
 from __future__ import annotations

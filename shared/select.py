@@ -2,7 +2,7 @@
 
 Run directly to print the units picked by select_units:
 
-    python -m utils.select
+    python -m shared.select
 """
 
 from __future__ import annotations

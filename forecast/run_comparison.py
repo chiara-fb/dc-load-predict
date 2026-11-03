@@ -85,11 +85,13 @@ def fit_encdec(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamespa
     TensorDataset, as in training."""
     
     model = EmbedEncoderDecoder(cfg)
-    
-    try:
-        model.load_state_dict(torch.load(cfg.encdec_weights, map_location="cpu"))
-    except: 
-        print("No file were loaded - model runs without trained weights")
+
+    if model_version is not None:
+        try:
+            model.load_state_dict(torch.load(model_version, map_location="cpu"))
+            print(f"Loaded encoder-decoder weights from {model_version}")
+        except: 
+            print("Attempt to load file failed - model runs without trained weights")
     
     model.eval()
 
@@ -201,7 +203,7 @@ def main() -> None:
     df_processed["timestamp"] = (df_processed["timestamp"]
                                  .dt.tz_convert("UTC")
                                  .dt.tz_localize(None))
-    print(df_processed.columns)
+
     last_year = df_processed["timestamp"].dt.year == cfg.years[-1]
     df_train, df_test = df_processed[~last_year], df_processed[last_year]
 
