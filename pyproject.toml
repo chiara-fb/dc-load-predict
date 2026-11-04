@@ -9,4 +9,4 @@ requires-python = ">=3.12"
 
 # install once with `pip install -e .` so shared/, cluster/ and forecast/ can be imported from any script
 [tool.setuptools.packages.find]
-include = ["shared*", "cluster*", "forecast*"]
+include = ["shared*", "evaluate*", "forecast*"]

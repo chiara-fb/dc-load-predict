@@ -12,7 +12,9 @@ days only, the forecasts are issued at local midnight. Run from the repo root:
     python forecast/run_comparison.py"""
 
 import argparse
+import os
 from pathlib import Path
+from datetime import datetime as dt
 from types import SimpleNamespace
 import numpy as np
 import pandas as pd
@@ -23,7 +25,7 @@ import yaml
 from chronos import Chronos2Pipeline
 from shared.select import load_sample_data
 from shared.data import process_data, DictDataset, TensorDataset
-from cluster.model.embed_encoder_decoder import EmbedEncoderDecoder
+from forecast.model.embed_encoder_decoder import EmbedEncoderDecoder
 from tqdm import tqdm
 
 
@@ -40,7 +42,7 @@ def fit_persistence(df_train: pd.DataFrame, df_test: pd.DataFrame) -> dict:
         y_wide = y_true.unstack("item_id")
         y_pred = y_wide.shift(24, freq="h").stack()
         y_pred = y_pred.reindex(y_true.index)
-        errors[step] = y_true - y_pred
+        errors[step] = y_pred - y_true
                     
     return errors
 
@@ -73,7 +75,7 @@ def fit_regression(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNam
                             cov_kwds={"groups": pd.factorize(unit)[0]})
 
         y_pred = X @ res.params
-        errors[step] = y_true - y_pred
+        errors[step] = y_pred - y_true
     
     return errors
 
@@ -91,7 +93,7 @@ def fit_encdec(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamespa
             model.load_state_dict(torch.load(model_version, map_location="cpu"))
             print(f"Loaded encoder-decoder weights from {model_version}")
         except: 
-            print("Attempt to load file failed - model runs without trained weights")
+            raise ValueError("Attempt to load file failed")
     
     model.eval()
 
@@ -111,7 +113,7 @@ def fit_encdec(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamespa
         y_true = dataset.df.iloc[rows].set_index(["timestamp", "item_id"])["target"]
         # make a pd.Series out of the predictions with the same setup
         y_pred = pd.Series(np.concatenate(y_pred).ravel(), index=y_true.index)
-        errors[step] = y_true - y_pred        
+        errors[step] = y_pred - y_true        
     
     return errors
 
@@ -143,7 +145,7 @@ def fit_chronos(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamesp
         rows = np.concatenate([np.arange(c, p) for _, c, p in dataset.index_map])
         y_true = dataset.df.iloc[rows].set_index(["timestamp", "item_id"])["target"]
         y_pred = pd.Series(np.concatenate(y_pred), index=y_true.index)
-        errors[step] = y_true - y_pred
+        errors[step] = y_pred - y_true
     
     return errors
 
@@ -219,7 +221,11 @@ def main() -> None:
 
     y_true = df_processed.set_index(["timestamp", "item_id"])["target"]
 
+    folder = output / dt.now().strftime("%Y%m%d_%H%M%S")
+    os.makedirs(folder, exist_ok=True)
+    
     for name, val in kwargs.items():
+
         if args.only_steps and name not in args.only_steps:
             print(f"Skipping {name}...") if args.verbose else None
             continue
@@ -227,9 +233,11 @@ def main() -> None:
         print(f"Fitting {name}...") if args.verbose else None
         try:
             func = globals()[f"fit_{name}"]
-            err = func(df_train, df_test, **val)
-            err_summary = summarize(err, y_true)
-            err_summary.to_csv(output / "metrics" / f"{name}.csv")
+            err_dict = func(df_train, df_test, **val)
+            err = pd.concat(err_dict.values()).rename("error")
+            err.to_csv(folder / f"errors_{name}.csv")
+            summary = summarize(err_dict, y_true)
+            summary.to_csv(folder / f"summary_{name}.csv")
             print(f"{name} summary saved.") if args.verbose else None
         except Exception as e:
             print(f"{name} fails: {e}") if args.verbose else None

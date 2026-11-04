@@ -12,7 +12,9 @@ venv/
 # for server deployment
 *.sif
 .*/
-
+# outputs and errors on the server
+*.e[0-9]*
+*.o[0-9]*
 # remove input data and transformed datasets
 input/raw
 **.parquet

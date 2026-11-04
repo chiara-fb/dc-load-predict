@@ -16,7 +16,7 @@ dc-load-predict/
 │   ├── seasonal_components.py        # fleet trend over time, trend and seasonal coefficients per unit, fleet-wide calendar
 │   ├── grid_impact.py                # how DCs impact the electricity grid (peakiness, correlation with system load, forecastability)
 │   └── interactive_explorer.py       # Dash app to browse the utilisation of each unit and group
-├── cluster/
+├── forecast/
 │   ├── model/
 │   │   ├── encoder_decoder.py        # base GRU encoder/decoder
 │   │   ├── embed_encoder_decoder.py  # adds unit embeddings after the encoder
@@ -24,7 +24,7 @@ dc-load-predict/
 │   ├── time_series_clustering.py     # cluster units on 1y of hourly data (DTW k-medoids, dilated-RNN autoencoder), best no. of clusters by silhouette score
 │   ├── trainer.py                    # training loop, logging, early stopping
 │   └── optimize_hyperparameters.py   # optuna hyperparameter search entry point
-├── forecast/
+├── evaluate/
 │   └── run_comparison.py             # compare day-ahead forecasts of persistence, panel regression, encoder-decoder and Chronos-2
 ├── input/
 │   ├── raw/                          # raw data (untracked)
@@ -32,11 +32,11 @@ dc-load-predict/
 │   ├── transform_raw_data.py         # turn the raw demand and weather data into demand.parquet and weather.parquet
 │   ├── demand.parquet                # (untracked)
 │   └── weather.parquet               # (untracked)
-├── output/                           # logs, plots, csv (untracked)
+├── output/                           # logs, plots, csv, model weights (untracked)
 ├── runs/                             # TensorBoard logs (untracked)
 ├── notebooks/
 │   └── data_analysis.ipynb           # exploratory analysis of demand data
-├── pyproject.toml                    # makes shared/, cluster/ and forecast/ installable packages
+├── pyproject.toml                    # makes shared/, forecast/ and evaluate/ installable packages
 ├── requirements.txt
 ├── TODO.md
 └── README.md
@@ -49,7 +49,7 @@ pip install -r requirements.txt
 pip install -e .
 ```
 
-The editable install (`-e`) makes `shared`, `cluster` and `forecast` importable from every script, so they can be run from the repo root, e.g. `python describe/grid_impact.py`.
+The editable install (`-e`) makes `shared`, `forecast` and `evaluate` importable from every script, so they can be run from the repo root, e.g. `python describe/grid_impact.py`.
 
 ## Raw data sources
 

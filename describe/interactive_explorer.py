@@ -8,11 +8,16 @@ readings count as zero utilisation.
 Remarks:
     -   For the scope of this visualization, NaN values are assumed to be 0 observations.   
     -   Data centres are selected using select_units given a config file.
+    -   Add a folder with --errors to plot predictions from a errors_<method>.csv file alongside true vals.
 
 Run from the repo root and open the printed address in a browser:
 
     python describe/interactive_explorer.py
     python describe/interactive_explorer.py --data input/other.parquet --port 8060
+    python describe/interactive_explorer.py --errors output/forecasts/20261104_145012   
+    
+    --> last cmd line would plot both true values and true values + errors from the given folder
+    
 """
 
 from __future__ import annotations
@@ -47,6 +52,9 @@ INK, MUTED, GRID, SURFACE = "#0b0b0b", "#898781", "#e1e0d9", "#fcfcfb"
 TMAX_COLORSCALE = "RdBu_r"  # blue (cold) to red (hot)
 WEEK = 168
 DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+# value of the Forecast dropdown entry that draws no forecast
+NO_FORECAST = "none"
+
 
 
 def with_alpha(hex_color: str, alpha: float) -> str:
@@ -97,9 +105,26 @@ def tmax_background(tmax: pd.Series) -> dict:
     return {"images": images, "coloraxis": coloraxis, "colorbar": colorbar}
 
 
-def build_figure(series: dict[str, pd.Series], colors: dict[str, str], title: str, background: dict | None = None) -> go.Figure:
+def load_forecast(path: Path, hourly: pd.DataFrame) -> pd.DataFrame:
+    """Forecast (true value + error) per hour and unit, aligned to `hourly`. The error file
+    has the columns timestamp (naive UTC), item_id and error (= prediction - target);
+    hours without an error stay NaN."""
+    errors = pd.read_csv(path, parse_dates=["timestamp"])
+    # the file is in naive UTC, the series in local time: convert so the same hours line up
+    errors["timestamp"] = errors["timestamp"].dt.tz_localize("UTC").dt.tz_convert(hourly.index.tz)
+    # long to wide (timestamps x units), the same shape as `hourly`
+    errors = errors.pivot(index="timestamp", columns="item_id", values="error")
+    # error = prediction - target, so prediction = target + error; the reindex keeps the shape of
+    # `hourly`, and the sum is NaN wherever either the reading or the error is missing
+    return hourly + errors.reindex(index=hourly.index, columns=hourly.columns)
+
+
+
+def build_figure(series: dict[str, pd.Series], colors: dict[str, str], title: str, background: dict | None = None,
+                 forecast: tuple[str, pd.Series, pd.Series] | None = None) -> go.Figure:  
     """Three stacked panels (hourly, daily, monthly) of every series, sharing the x axis,
-    on the temperature background from tmax_background when `background` is given."""
+    on the temperature background from tmax_background when `background` is given.
+    `forecast` (name, forecast, true values) is drawn on top as a thick dashed black line."""  #TODO: make this clearer in the format
     fig = make_subplots(
         rows=len(PANELS), cols=1, shared_xaxes=True, vertical_spacing=0.05,
         subplot_titles=[panel_title for _, panel_title, _ in PANELS],
@@ -124,19 +149,39 @@ def build_figure(series: dict[str, pd.Series], colors: dict[str, str], title: st
                 go.Scattergl(
                     x=rmean.index, y=rmean.to_numpy(), name=name, legendgroup=name, showlegend=row == 1,
                     mode="lines+markers" if rule == "MS" else "lines",
-                    line={"color": colors[name], "width": width}, marker={"size": 8},
+                    line={"color": colors[name], "width": width + 1.5}, marker={"size": 8},
                     customdata=np.column_stack([rmin.to_numpy(), rmax.to_numpy()]),
                     hovertemplate="%{y:.3f} (%{customdata[0]:.3f}-%{customdata[1]:.3f})<extra>" + name + "</extra>",
                 ),
                 row=row, col=1,
             )
-    fig.update_yaxes(title_text="Utilisation", row=row, col=1)
+
+        if forecast is not None:
+            # the true values (third item) are not used since resample_forecast was removed
+            forecast_name, forecast_values, _ = forecast
+            # .resample() alone only groups the data: .mean() is what returns a Series with .index and .to_numpy().
+            # Unlike the series above, NaNs are not filled with 0: periods without a forecast show as gaps in the
+            # line, and a partly covered period is the mean of the hours that have a forecast
+            fmean = forecast_values.resample(rule).mean()
+            # same panel as the series, with a dashed black line so it stands out on top of it;
+            # legendgroup makes one legend click toggle the forecast in all panels, and only row 1 adds the legend entry
+            fig.add_trace(
+                go.Scattergl(
+                    x=fmean.index, y=fmean.to_numpy(), name=forecast_name, legendgroup=forecast_name, showlegend=row == 1,
+                    mode="lines+markers" if rule == "MS" else "lines",
+                    line={"color": "black", "width": width, "dash": "dash"}, marker={"size": 8},
+                    hovertemplate="%{y:.3f}<extra>" + forecast_name + "</extra>",
+                ),
+                row=row, col=1,
+            )
+        # back inside the loop, one level out it only titled the last panel
+        fig.update_yaxes(title_text="Utilisation", row=row, col=1)
 
     fig.update_layout(
         title={"text": title, "x": 0, "xanchor": "left", "font": {"size": 16, "color": INK}},
         height=1000, template="plotly_white", paper_bgcolor=SURFACE, plot_bgcolor=SURFACE,
         font={"family": "system-ui, -apple-system, Segoe UI, sans-serif", "color": INK},
-        hovermode="x unified", showlegend=len(series) > 1,
+        hovermode="x unified", showlegend=len(series) > 1 or forecast is not None,  
         legend={"orientation": "h", "yanchor": "bottom", "y": 1.03, "xanchor": "right", "x": 1},
         margin={"l": 70, "r": 20, "t": 90, "b": 40},
     )
@@ -163,15 +208,23 @@ def unit_label(unit: int, meta: pd.DataFrame) -> str:
     return f"Data centre {unit} - {meta.loc[unit, 'Type']}, {meta.loc[unit, 'Voltage']}"
 
 
-def create_app(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, tmax: pd.Series | None = None) -> Dash:
+def create_app(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, tmax: pd.Series | None = None,
+               forecasts: dict[str, pd.DataFrame] | None = None) -> Dash:  
     background = None
     if tmax is not None:
         tmax = tmax[hourly.index[0].floor("D"):hourly.index[-1]]
         background = tmax_background(tmax) if len(tmax) else None
+    ## without --errors there is nothing to choose from, so the page starts on NO_FORECAST;
+    # otherwise it starts on the first method found
+    forecasts = forecasts or {}
+    first_forecast = next(iter(forecasts), NO_FORECAST)
 
-    def unit_figure(unit: int) -> go.Figure:
+    def unit_figure(unit: int, method: str = NO_FORECAST) -> go.Figure: 
         name = unit_label(unit, meta)
-        return build_figure({name: hourly[unit]}, {name: palette["Type"][meta.loc[unit, "Type"]]}, name, background)
+
+        ## the forecast tuple is what build_figure expects: (legend name, forecast, true values)
+        forecast = None if method == NO_FORECAST else (f"Forecast ({method})", forecasts[method][unit], hourly[unit])
+        return build_figure({name: hourly[unit]}, {name: palette["Type"][meta.loc[unit, "Type"]]}, name, background, forecast)
 
     group_figures = {column: group_figure(hourly, meta, palette, column, background) for column in ("Type", "Voltage")}
 
@@ -197,9 +250,21 @@ def create_app(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, tmax: pd
                             options=[{"label": unit_label(u, meta), "value": int(u)} for u in meta.index],
                         ),
                     ]),
+
+                    ## the dropdown is hidden rather than left out without --errors,
+                    # because the update callback below takes its value as an input and needs it to exist
+                    html.Div(style={**control, "width": "240px", **({} if forecasts else {"display": "none"})}, children=[
+                        html.Label("Forecast", style={"color": MUTED}),
+                        dcc.Dropdown(
+                            id="forecast", value=first_forecast, clearable=False,
+                            options=[{"label": "None", "value": NO_FORECAST}] + [{"label": m, "value": m} for m in forecasts],
+                        ),
+                    ]),
+
                 ],
             ),
-            dcc.Loading(dcc.Graph(id="figure", figure=unit_figure(int(meta.index[0])), config={"displaylogo": False})),
+            ## first_forecast, so the first page already matches the value of the Forecast dropdown
+            dcc.Loading(dcc.Graph(id="figure", figure=unit_figure(int(meta.index[0]), first_forecast), config={"displaylogo": False})),
         ],
     )
 
@@ -207,11 +272,18 @@ def create_app(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, tmax: pd
     def toggle_unit(view: str) -> bool:
         return view != "unit"
 
+    ## forecasts are only drawn for a single data centre
+    @app.callback(Output("forecast", "disabled"), Input("view", "value"))
+    def toggle_forecast(view: str) -> bool:
+        return view != "unit"
+
     # the page starts with the full figure; a new selection only sends its traces, title and legend,
     # so the background images and the rest of the layout stay in the browser as they are
-    @app.callback(Output("figure", "figure"), Input("view", "value"), Input("unit", "value"), prevent_initial_call=True)
-    def update(view: str, unit: int) -> Patch:
-        fig = group_figures[view] if view != "unit" else unit_figure(unit)
+    ## Input("forecast", "value") and `method` redraw the figure when another forecast is picked;
+    # the group views ignore `method`, since forecasts are only drawn for a single data centre
+    @app.callback(Output("figure", "figure"), Input("view", "value"), Input("unit", "value"), Input("forecast", "value"), prevent_initial_call=True) 
+    def update(view: str, unit: int, method: str) -> Patch:  
+        fig = group_figures[view] if view != "unit" else unit_figure(unit, method) 
         patched = Patch()
         patched["data"] = fig.to_plotly_json()["data"]
         patched["layout"]["title"]["text"] = fig.layout.title.text
@@ -226,6 +298,7 @@ def main() -> None:
     parser.add_argument("--config", type=str, default="input/config.yaml")
     parser.add_argument("--data", type=str, default="input/raw/ukpn-data-centre-demand-profiles.parquet")
     parser.add_argument("--weather", type=str, default="input/weather.parquet")
+    parser.add_argument("--errors", type=str, default=None, help="folder with errors from evaluate/run_comparison.py")
     parser.add_argument("--port", type=int, default=8050)
     parser.add_argument("--debug", action="store_true", help="Run Dash in debug mode (auto-reload)")
     args = parser.parse_args()
@@ -241,8 +314,22 @@ def main() -> None:
         tmax = pd.read_parquet(args.weather)["tmax"]
     else:
         print(f"No weather file at {args.weather}, plotting without the tmax background.")
-    create_app(df, meta, build_palette(meta, cfg), tmax).run(port=args.port, debug=args.debug)
+
+    # if a path to a folder with errors is provided, transforms them into predictions
+    if args.errors: 
+        err_folder = Path(args.errors)
+        forecasts = {}
+        
+        # one forecast per method: errors_persistence.csv is shown as "persistence"
+        for file in err_folder.rglob("errors_*"):
+            name = file.stem.split("_")[1]
+            forecasts[name] = load_forecast(file, df)    
+    else:
+        forecasts = None
+
+
+    create_app(df, meta, build_palette(meta, cfg), tmax, forecasts).run(port=args.port, debug=args.debug)  
 
 
 if __name__ == "__main__":
-    main()
+    main()       

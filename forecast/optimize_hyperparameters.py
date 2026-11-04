@@ -14,12 +14,12 @@ import pandas as pd
 import torch
 import yaml
 from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
-from cluster.model.embed_encoder_decoder import EmbedEncoderDecoder
-from tqdm import tqdm
-
+from forecast.model.embed_encoder_decoder import EmbedEncoderDecoder
 # from model.encoder_embed_decoder import EncoderEmbedDecoder
 from shared.data import TensorDataset
-from cluster.trainer import Trainer, load_datasets
+from shared.select import load_sample_data
+from forecast.trainer import Trainer, load_datasets
+from datetime import datetime as dt
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
@@ -110,6 +110,7 @@ class Objective:
         val_dataset: TensorDataset,
         device: torch.device,
         output_dir: Path,
+        metadata: dict[str, pd.DataFrame] | None = None,
     ):
         """Parameters:
         cfg: base configuration shared by all trials (search parameters
@@ -118,6 +119,7 @@ class Objective:
         train_dataset, val_dataset: datasets reused unchanged across trials
         device: device to train each trial's model on
         output_dir: directory the best trial's weights are written to
+        metadata: optional metadata for the embeddings
         """
         self.cfg = cfg
         self.search_space = search_space
@@ -128,6 +130,7 @@ class Objective:
         self.best_model_path = output_dir / "best_model.pt"
         self.best_loss = float("inf")
         self.best_cfg: SimpleNamespace | None = None
+        self.metadata = metadata
 
     def __call__(self, trial: optuna.Trial) -> float:
         """Train one EncoderEmbedDecoder with trial-suggested hyperparameters
@@ -150,6 +153,7 @@ class Objective:
             writer_dir=f"{self.output_dir}/{run_name}",
             train_dataset=self.train_dataset,
             val_dataset=self.val_dataset,
+            metadata=self.metadata,
         )
         trainer.train()
 
@@ -181,14 +185,20 @@ def save_best_embeddings(cfg: SimpleNamespace, model_path: Path, output_dir: Pat
     model = EmbedEncoderDecoder(cfg).to_device(device)
     model.load_state_dict(torch.load(model_path, weights_only=True))
 
-    emb = None
-    for name, param in model.named_parameters():
-        if "emb_layer" in name:
-            emb = param.detach().cpu().numpy()
+    # emb = None
+    # for name, param in model.named_parameters():
+    #     if "emb_layer" in name:
+    #         emb = param.detach().cpu().numpy()
 
-    embeddings_path = output_dir / "embeddings.pkl"
-    pd.DataFrame(emb, columns=cfg.units).to_pickle(embeddings_path)
-    return embeddings_path
+    # embeddings_path = output_dir / "embeddings.pkl"
+    # pd.DataFrame(emb, columns=cfg.units).to_pickle(embeddings_path)
+    # return embeddings_path
+    folder = output_dir / dt.now().strftime("%Y%m%d_%H%M%S")
+    folder.mkdir(exist_ok=True)
+    emb = pd.DataFrame(emb, columns=cfg.units)
+    emb.to_pickle(output_dir / "embeddings.pkl")
+    torch.save(model.state_dict(), output_dir / "encdec_weights.pth")
+    yaml.dump(cfg.__dict__, open(output_dir / "config.yaml", "w"))
 
 
 def main() -> None:
@@ -222,8 +232,9 @@ def main() -> None:
     train_df, val_df, _ = load_datasets(cfg, cfg.val_split, args.data_path, args.regr_path)
     train_dataset = TensorDataset(train_df, cfg, device)
     val_dataset = TensorDataset(val_df, cfg, device)
-
-    objective = Objective(cfg, search_space, train_dataset, val_dataset, device, args.output)
+    _, metadata = load_sample_data(args.data_path, cfg)
+    
+    objective = Objective(cfg, search_space, train_dataset, val_dataset, device, args.output, metadata=metadata)
     study = optuna.create_study(direction="minimize", sampler=optuna.samplers.GridSampler(search_space))
     study.optimize(objective, n_trials=args.n_trials, timeout=args.timeout or None)
 

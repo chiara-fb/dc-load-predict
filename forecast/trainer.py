@@ -14,7 +14,7 @@ from shared.data import TensorDataset, train_val_split, process_data
 from shared.select import load_sample_data
 from pathlib import Path
 # from cluster.model.encoder_decoder import EncoderDecoder
-from cluster.model.embed_encoder_decoder import EmbedEncoderDecoder
+from forecast.model.embed_encoder_decoder import EmbedEncoderDecoder
 import pandas as pd
 import argparse
 torch.set_default_dtype(torch.float64)
@@ -316,9 +316,13 @@ def main() -> None:
         if "emb_layer" in name:
             emb = param.detach().cpu().numpy()
 
-    embeddings_path = Path("output") / "embeddings.pkl"
-    pd.DataFrame(emb, columns=cfg.units).to_pickle(embeddings_path)
-    torch.save(model.state_dict(), cfg.encdec_weights)
+    # Save model, embeddings and config to output directory
+    output_dir = Path("output") / dt.now().strftime("%Y%m%d_%H%M%S")
+    output_dir.mkdir(exist_ok=True)
+    emb = pd.DataFrame(emb, columns=cfg.units)
+    emb.to_pickle(output_dir / "embeddings.pkl")
+    torch.save(model.state_dict(), output_dir / "encdec_weights.pth")
+    yaml.dump(cfg.__dict__, open(output_dir / "config.yaml", "w"))
 
 
 
