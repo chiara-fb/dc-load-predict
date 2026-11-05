@@ -7,7 +7,9 @@ from types import SimpleNamespace
 from pathlib import Path
 
 
-def save_encdec_model(model: torch.Module, cfg: SimpleNamespace, output_dir: Path):
+def save_encdec_model(model, # torch.nn.Module
+                      cfg: SimpleNamespace, 
+                      output_dir: Path):
     """Saves model weights, model config and embeddings respectively to 
     a .pt, .yaml and .pkl in the given directory"""
     
