@@ -9,7 +9,7 @@ from torch.utils.data import Dataset
 from types import SimpleNamespace
 import yaml
 from torchmetrics.regression import MeanAbsoluteError, R2Score
-from shared.train import prettify_config, generate_label_img
+from shared.train import prettify_config, generate_label_img, save_encdec_model
 from shared.data import TensorDataset, train_val_split, process_data
 from shared.select import load_sample_data
 from pathlib import Path
@@ -64,19 +64,8 @@ def load_datasets(cfg:SimpleNamespace, val_split:float|None=None, data_path:Path
 
 class Trainer:
     def init_writer(self, writer_dir):
-        # writer_dir = "//".join(
-        #     [
-        #         "runs",
-        #         "train",
-        #         (
-        #             writer_dir
-        #             if writer_dir is not None
-        #             else Path("runs"dt.today().strftime("%Y%m%d%H%M%S")
-        #         ),
-        #     ]
-        # )
         if writer_dir is None:
-            writer_dir = "//".join(["runs", dt.today().strftime("%Y%m%d%H%M%S")])
+            writer_dir = "//".join(["runs", dt.today().strftime("%Y%m%d_%H%M%S")])
         self.writer = SummaryWriter(writer_dir)
         self.writer.add_text("Model config", prettify_config(self.model.cfg.__dict__))
         self.writer.add_text("Train config", prettify_config(self.cfg.__dict__))
@@ -311,19 +300,12 @@ def main() -> None:
     if args.verbose: 
         print("--- Training completed ---")
     
-    
-    for name, param in trainer.model.named_parameters():
-        if "emb_layer" in name:
-            emb = param.detach().cpu().numpy()
+
 
     # Save model, embeddings and config to output directory
     output_dir = Path("output") / dt.now().strftime("%Y%m%d_%H%M%S")
     output_dir.mkdir(exist_ok=True)
-    emb = pd.DataFrame(emb, columns=cfg.units)
-    emb.to_pickle(output_dir / "embeddings.pkl")
-    torch.save(model.state_dict(), output_dir / "encdec_weights.pth")
-    yaml.dump(cfg.__dict__, open(output_dir / "config.yaml", "w"))
-
+    save_encdec_model(model=trainer.model, cfg=cfg, output_dir=output_dir)
 
 
 

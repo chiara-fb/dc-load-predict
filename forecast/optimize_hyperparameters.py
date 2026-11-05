@@ -18,11 +18,9 @@ from forecast.model.embed_encoder_decoder import EmbedEncoderDecoder
 # from model.encoder_embed_decoder import EncoderEmbedDecoder
 from shared.data import TensorDataset
 from shared.select import load_sample_data
+from shared.train import save_encdec_model
 from forecast.trainer import Trainer, load_datasets
 from datetime import datetime as dt
-
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-logger = logging.getLogger(__name__)
 
 
 def parse_args() -> tuple[argparse.Namespace, dict[str, list]]:
@@ -40,14 +38,14 @@ def parse_args() -> tuple[argparse.Namespace, dict[str, list]]:
     parser = argparse.ArgumentParser(
         description=__doc__,
         epilog="Extra keys override default grid search lists for: rnn_layers, hidden_size, emb_size",
-        # without this, an override like --out would be taken as --output-dir
+        # only allows the full name for the parser
         allow_abbrev=False,
     )
-    parser.add_argument("--config", type=Path, default="input/config.yaml")
+    parser.add_argument("--config", type=str, default="input/config.yaml")
     # by default, use data path and regr path as in the config file
     parser.add_argument("--data_path", type=str, default=None)
     parser.add_argument("--regr_path", type=str, default=None)
-    parser.add_argument("--output", type=Path, default="runs/hyperparameter_search")
+    parser.add_argument("--output", type=str, default="runs/hyperparameter_search")
     parser.add_argument(
         "--n-trials", type=int, default=None,
         help="Run at most this many grid points. Defaults to the full grid.",
@@ -97,9 +95,10 @@ def retrieve_logged_metric(metric: str, runs_root:str, run_name: str) -> list[fl
 class Objective:
     """Optuna objective that trains one model per trial and reports val loss.
 
-    Tracks the best trial seen so far and persists its model weights to
-    `output/best_model.pt`, overwriting the file whenever a new trial
-    improves on the previous best validation loss.
+    Each instance writes to its own timestamped subfolder of `output_dir`:
+    one TensorBoard run per trial, plus a `best/` folder with the weights,
+    config and embeddings of the best trial so far. `best/` is overwritten
+    whenever a new trial improves on the previous best validation loss.
     """
 
     def __init__(
@@ -118,7 +117,7 @@ class Objective:
         search_space: candidate values per config key, suggested each trial
         train_dataset, val_dataset: datasets reused unchanged across trials
         device: device to train each trial's model on
-        output_dir: directory the best trial's weights are written to
+        output_dir: parent directory of this search's timestamped subfolder
         metadata: optional metadata for the embeddings
         """
         self.cfg = cfg
@@ -126,99 +125,85 @@ class Objective:
         self.train_dataset = train_dataset
         self.val_dataset = val_dataset
         self.device = device
-        self.output_dir = output_dir
-        self.best_model_path = output_dir / "best_model.pt"
+        self.output_dir = Path(output_dir) / dt.today().strftime("%Y%m%d_%H%M%S")
         self.best_loss = float("inf")
-        self.best_cfg: SimpleNamespace | None = None
+        # self.best_cfg: SimpleNamespace | None = None
         self.metadata = metadata
+        
 
     def __call__(self, trial: optuna.Trial) -> float:
-        """Train one EncoderEmbedDecoder with trial-suggested hyperparameters
+        """Train one EmbedEncoderDecoder with trial-suggested hyperparameters
         and return its validation loss for Optuna to minimize.
         Parameters:
             trial: the active Optuna trial, used to suggest a value for
                 every key in the search space
         Returns:
-            val_loss: mean of the trial's logged "Val/loss" scalar
+            val_loss: mean of the last 5 values of the trial's logged
+                "Val/loss" scalar (of all values if fewer were logged)
         """
         params = {name: trial.suggest_categorical(name, values) for name, values in self.search_space.items()}
-        trial_cfg = SimpleNamespace(**{**vars(self.cfg), **params})
+        run_cfg = SimpleNamespace(**{**vars(self.cfg), **params})
 
-        model = EmbedEncoderDecoder(trial_cfg).to_device(self.device)
+        run_model = EmbedEncoderDecoder(run_cfg).to_device(self.device)
         run_name = "_".join(f"{name}-{value}" for name, value in params.items())
-        trainer = Trainer(
-            model=model,
-            cfg=trial_cfg,
+        run_trainer = Trainer(
+            model=run_model,
+            cfg=run_cfg,
             device=self.device,
-            writer_dir=f"{self.output_dir}/{run_name}",
+            writer_dir=self.output_dir / run_name,
             train_dataset=self.train_dataset,
             val_dataset=self.val_dataset,
             metadata=self.metadata,
         )
-        trainer.train()
+        run_trainer.train()
 
-        val_loss = float(np.mean(retrieve_logged_metric("Val/loss", self.output_dir, run_name)))
-        logger.info("Trial %d finished: %s -> val_loss=%.5f", trial.number, trial.params, val_loss)
+
+        #retrieve the loss metrics stored during training
+        loss_list = retrieve_logged_metric("Val/loss", self.output_dir, run_name)
+        # The best model is the one with the best validation losses in the last 5 val runs
+        # if fewer than 5 runs are available, averages over the entire list
+        val_loss = np.mean(loss_list[-5:])
 
         if val_loss < self.best_loss:
             self.best_loss = val_loss
-            self.best_cfg = trial_cfg
-            torch.save(model.state_dict(), self.best_model_path)
+            # self.best_cfg = trial_cfg
+            save_encdec_model(run_model, run_cfg, self.output_dir / "best")
 
-        del trainer, model
+        del run_trainer, run_model
+        
         if self.device.type == "cuda":
             torch.cuda.empty_cache()
 
         return val_loss
 
 
-def save_best_embeddings(cfg: SimpleNamespace, model_path: Path, output_dir: Path, device: torch.device) -> Path:
-    """Reload the best trial's model and export its learned unit embeddings.
-    Parameters:
-        cfg: the best trial's configuration (rnn_layers/hidden_size/emb_size)
-        model_path: path to the best trial's saved state dict
-        output_dir: directory the embeddings pickle is written to
-        device: device to load the model onto
-    Returns:
-        embeddings_path: path to the saved embeddings.pkl file
-    """
-    model = EmbedEncoderDecoder(cfg).to_device(device)
-    model.load_state_dict(torch.load(model_path, weights_only=True))
-
-    # emb = None
-    # for name, param in model.named_parameters():
-    #     if "emb_layer" in name:
-    #         emb = param.detach().cpu().numpy()
-
-    # embeddings_path = output_dir / "embeddings.pkl"
-    # pd.DataFrame(emb, columns=cfg.units).to_pickle(embeddings_path)
-    # return embeddings_path
-    folder = output_dir / dt.now().strftime("%Y%m%d_%H%M%S")
-    folder.mkdir(exist_ok=True)
-    emb = pd.DataFrame(emb, columns=cfg.units)
-    emb.to_pickle(output_dir / "embeddings.pkl")
-    torch.save(model.state_dict(), output_dir / "encdec_weights.pth")
-    yaml.dump(cfg.__dict__, open(output_dir / "config.yaml", "w"))
 
 
 def main() -> None:
-    """Run the end-to-end hyperparameter search: load data, run the Optuna
-    study until it hits --n-trials or --timeout, then save the best trial's
-    model weights and unit embeddings under --output-dir.
+    """Run the end-to-end hyperparameter search: load data, then run the Optuna
+    study until it hits --n-trials or --timeout. The best trial's weights,
+    config and unit embeddings are saved during the search, in a timestamped
+    subfolder of --output.
     """
     args, extras = parse_args()
 
     with open(args.config) as f:
         cfg = SimpleNamespace(**yaml.safe_load(f))
 
-    if args.verbose:
-        print("--- Configuration loaded succesfully ---")
+       
 
     DEFAULTS = {
         "rnn_layers": [2],
         "hidden_size": [256, 512, 1024],
         "emb_size": [16, 32, 64, 128],
     }
+
+    # if args.verbose --> logger should print information, otherwise only warnings
+    logging.basicConfig(level=(logging.INFO if args.verbose else logging.WARNING), format="%(asctime)s %(levelname)s %(message)s")
+    optuna.logging.set_verbosity(logging.INFO if args.verbose else logging.WARNING)
+    logger = logging.getLogger(__name__)
+
+    logger.info("--- Configuration loaded succesfully ---")
 
     search_space = {k: extras[k] if extras.get(k) else v for k,v in DEFAULTS.items()}
     logger.info("Search space: %s", search_space)
@@ -240,11 +225,6 @@ def main() -> None:
 
     logger.info("Best trial params: %s", study.best_trial.params)
     logger.info("Best validation loss: %.5f", objective.best_loss)
-
-    embeddings_path = save_best_embeddings(objective.best_cfg, objective.best_model_path, args.output, device)
-    logger.info(
-        "Saved best model to %s and embeddings to %s", objective.best_model_path, embeddings_path
-    )
 
 
 if __name__ == "__main__":

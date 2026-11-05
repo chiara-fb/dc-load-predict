@@ -35,7 +35,8 @@ dc-load-predict/
 ├── output/                           # logs, plots, csv, model weights (untracked)
 ├── runs/                             # TensorBoard logs (untracked)
 ├── notebooks/
-│   └── data_analysis.ipynb           # exploratory analysis of demand data
+│   ├── data_analysis.ipynb           # exploratory data analysis
+│   └── forecast_analysis.ipynb       # exploratory analysis of encdec forecasts and clusters
 ├── pyproject.toml                    # makes shared/, forecast/ and evaluate/ installable packages
 ├── requirements.txt
 ├── TODO.md
@@ -56,6 +57,3 @@ The editable install (`-e`) makes `shared`, `forecast` and `evaluate` importable
 - [UKPN Data Centre Demand Profiles](https://ukpowernetworks.opendatasoft.com/explore/assets/ukpn-data-centre-demand-profiles/export/)
 - [NESO Historic Demand Data](https://www.neso.energy/data-portal/historic-demand-data)
 - [Meteostat London Weather Centre](https://meteostat.net/en/station/03779?t=2023-01-01/2025-12-31)
-
-<!--[Idaho](https://nrds.inl.gov/dataset/c3_datacenter_hourly_power_usage/resource/71f8692c-5290-47ea-b0b0-37595d662d00) -->
-<!-- [NLR](https://data.nlr.gov/submissions/312) -->

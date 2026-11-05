@@ -318,6 +318,8 @@ def main() -> None:
     # if a path to a folder with errors is provided, transforms them into predictions
     if args.errors: 
         err_folder = Path(args.errors)
+        if err_folder.exists():
+            print(f"Loading error files from {err_folder}.")
         forecasts = {}
         
         # one forecast per method: errors_persistence.csv is shown as "persistence"

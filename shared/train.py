@@ -1,8 +1,26 @@
 import torch
 import pandas as pd
+import yaml
 import matplotlib.pyplot as plt
 from shared.plot import build_palette
 from types import SimpleNamespace
+from pathlib import Path
+
+
+def save_encdec_model(model: torch.Module, cfg: SimpleNamespace, output_dir: Path):
+    """Saves model weights, model config and embeddings respectively to 
+    a .pt, .yaml and .pkl in the given directory"""
+    
+    for name, param in model.named_parameters():
+        if "emb_layer" in name:
+            emb = param.detach().cpu().numpy()
+    
+    emb = pd.DataFrame(emb, columns=cfg.units)
+    emb.to_pickle(output_dir / "embeddings.pkl")
+    torch.save(model.state_dict(), output_dir / "weights.pth")
+    with open(output_dir / "config.yaml", "w") as f:
+        yaml.dump(cfg.__dict__, f)
+
 
 
 def prettify_config(d: dict) -> str:
