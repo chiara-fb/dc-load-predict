@@ -210,16 +210,17 @@ def main() -> None:
 
     torch.set_default_dtype(torch.float64)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    args.output.mkdir(parents=True, exist_ok=True)
+    output_dir = Path(args.output)
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     logger.info("Loading datasets from %s", cfg.data_path)
 
-    train_df, val_df, _ = load_datasets(cfg, cfg.val_split, args.data_path, args.regr_path)
+    train_df, val_df, _ = load_datasets(cfg, cfg.val_split, Path(args.data_path), Path(args.regr_path))
     train_dataset = TensorDataset(train_df, cfg, device)
     val_dataset = TensorDataset(val_df, cfg, device)
-    _, metadata = load_sample_data(args.data_path, cfg)
+    _, metadata = load_sample_data(Path(args.data_path), cfg)
     
-    objective = Objective(cfg, search_space, train_dataset, val_dataset, device, args.output, metadata=metadata)
+    objective = Objective(cfg, search_space, train_dataset, val_dataset, device, output_dir, metadata=metadata)
     study = optuna.create_study(direction="minimize", sampler=optuna.samplers.GridSampler(search_space))
     study.optimize(objective, n_trials=args.n_trials, timeout=args.timeout or None)
 
