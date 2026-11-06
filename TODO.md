@@ -13,3 +13,4 @@
 
 ### evaluating
 - [ ] check whether length of units history plays any role in embeddings
+- [ ] get weather forecasts instead of actual weather data

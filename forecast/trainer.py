@@ -64,8 +64,8 @@ def load_datasets(cfg:SimpleNamespace, val_split:float|None=None, data_path:Path
 
 class Trainer:
     def init_writer(self, writer_dir):
-        if writer_dir is None:
-            writer_dir = "//".join(["runs", dt.today().strftime("%Y%m%d_%H%M%S")])
+        # if writer_dir is None:
+        #     writer_dir = "//".join(["runs", dt.today().strftime("%Y%m%d_%H%M%S")])
         self.writer = SummaryWriter(writer_dir)
         self.writer.add_text("Model config", prettify_config(self.model.cfg.__dict__))
         self.writer.add_text("Train config", prettify_config(self.cfg.__dict__))
@@ -93,7 +93,7 @@ class Trainer:
                  train_dataset:Dataset, 
                  val_dataset:Dataset=None,
                  metadata:dict|pd.DataFrame=None,
-                 writer_dir:str=None,
+                 writer_dir:str="runs",
                  test:bool=False):
         """Parameters:
             writer_dir: name of the TensorBoard run under runs/train/ (defaults
@@ -129,6 +129,10 @@ class Trainer:
 
     def iter_step(self, X, Y):
         Y_pred = self.model(X)
+        if getattr(self.cfg, "residual", False):
+            # residual learning: the sigmoid output in (0, 1) becomes a change in (-1, 1) from the same hour of the
+            # previous day, i.e. from the last out_seq_len hours of the context (the persistence forecast)
+            Y_pred = X[0][:, -Y.shape[1]:, :1] + 2 * Y_pred - 1
         loss = self.criterion(Y_pred, Y)
         output = Y_pred.flatten(), Y.flatten()                  
         mae = MeanAbsoluteError().to(self.device)
@@ -282,6 +286,9 @@ def main() -> None:
     if args.verbose:
         print("--- Model loaded succesfully ---")
 
+    output_dir = Path("runs") / dt.now().strftime("%Y%m%d_%H%M%S")
+    output_dir.mkdir(exist_ok=True)
+    
     trainer = Trainer(
         model=model,
         cfg=cfg,
@@ -289,7 +296,8 @@ def main() -> None:
         train_dataset=train_dataset,
         val_dataset=val_dataset,
         test=args.test,
-        metadata=metadata
+        metadata=metadata,
+        writer_dir=output_dir
     )
 
     if args.verbose:
@@ -303,8 +311,6 @@ def main() -> None:
 
 
     # Save model, embeddings and config to output directory
-    output_dir = Path("output") / dt.now().strftime("%Y%m%d_%H%M%S")
-    output_dir.mkdir(exist_ok=True)
     save_encdec_model(model=trainer.model, cfg=cfg, output_dir=output_dir)
 
 

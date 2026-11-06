@@ -67,6 +67,7 @@ seed: 42
 rnn_layers: 2
 hidden_size: 1024
 emb_size: 32           # embedding models only
+persistence: true      # true: the encoder-decoder learns the change from the same hour of the previous day (trainer + run_comparison)
 encdec_weights: output/encdec.pt  # state_dict saved by cluster/trainer.py, loaded by forecast/run_comparison.py
 # ---- training -----------------------------------------------------------------
 optimizer: Adam         # class name in torch.optim
@@ -74,7 +75,7 @@ learning_rate: 0.001
 lr_step_size: 1000      # StepLR: multiply the learning rate by gamma every lr_step_size batches
 gamma: 0.9
 min_learning_rate: 0.00001  # the scheduler stops stepping below this
-criterion: MSELoss      # class name in torch.nn
+criterion: L1Loss      # class name in torch.nn, can be MSELoss, L1Loss
 batch_size: 64
 epochs: 1
 val_steps: 100          # validate on one batch every val_steps training batches

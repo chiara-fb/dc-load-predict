@@ -105,7 +105,11 @@ def fit_encdec(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamespa
         
         with torch.no_grad():
             for x, _ in tqdm(DataLoader(dataset, batch_size=cfg.batch_size)):
-                y_pred.append(model(x).squeeze(-1).numpy())
+                pred = model(x)
+                if getattr(cfg, "persistence", False):
+                    # same transformation as forecast.trainer.Trainer.iter_step
+                    pred = x[0][:, -cfg.out_seq_len:, :1] + 2 * pred - 1
+                y_pred.append(pred.squeeze(-1).numpy())
         
         # retrieves the original indices in the dataset
         rows = np.concatenate([np.arange(c, p) for _, c, p in dataset.index_map])
