@@ -88,9 +88,11 @@ class EmbedEncoderDecoder(nn.Module):
 
     def forward(self, x):
         enc_inp, dec_inp, static = x
-        # CLAUDE start
-        enc_inp, stats = scale_window(enc_inp, getattr(self, "scaling", "none"))
-        # CLAUDE end
+
+        # if scaling by window, scales and returns stats: = (mean, std)
+        if getattr(self, "scaling", False):
+            enc_inp, stats = scale_window(enc_inp)
+            
         enc_output, enc_hidden = self.encoder(enc_inp, static)
         # hidden state dim: rnn_layers x batchsize x (hidden size+emb size)
         prev_hidden = enc_hidden
@@ -114,9 +116,10 @@ class EmbedEncoderDecoder(nn.Module):
             y_prev = rnn_output
             dec_output[:, i] = rnn_output.squeeze(1)
 
-        # CLAUDE start
-        return unscale_output(dec_output, stats)
-        # CLAUDE end
+        if getattr(self, "scaling", False):        
+            return unscale_output(dec_output, stats)
+        
+        return dec_output
 
     def to_device(self, device):
         """move layers of all blocks (encoder, decoder) to device"""

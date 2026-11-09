@@ -67,7 +67,7 @@ seed: 42
 rnn_layers: 2
 hidden_size: 1024
 emb_size: 32           # embedding models only
-scaling: window        # window: scale each context window by its own mean and std (forecast/model/encoder_decoder.py)
+scaling: true         # if true, scales by window: scale each context window by its own mean and std (forecast/model/encoder_decoder.py)
 # ---- training -----------------------------------------------------------------
 optimizer: Adam         # class name in torch.optim
 learning_rate: 0.001

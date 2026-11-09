@@ -134,7 +134,7 @@ class EncoderDecoder(nn.Module):
         enc_inp, dec_inp, static = x
 
         # if scaling by window, scales and returns stats: = (mean, std)
-        if getattr(self, "scaling", False) == "window":
+        if getattr(self, "scaling", False):
             enc_inp, stats = scale_window(enc_inp)
 
         # if no encodings are provided, set static to None
@@ -165,9 +165,8 @@ class EncoderDecoder(nn.Module):
             y_prev = rnn_output
             dec_output[:, i] = rnn_output.squeeze(1)
 
-        if getattr(self, "scaling", False) == "window":        
+        if getattr(self, "scaling", False):        
             return unscale_output(dec_output, stats)
-
         #TODO: here the sigmoid activation of the output was removed. Check whether it was a good idea
         return dec_output
 
