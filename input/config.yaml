@@ -67,8 +67,6 @@ seed: 42
 rnn_layers: 2
 hidden_size: 1024
 emb_size: 32           # embedding models only
-persistence: true      # true: the encoder-decoder learns the change from the same hour of the previous day (trainer + run_comparison)
-encdec_weights: output/encdec.pt  # state_dict saved by cluster/trainer.py, loaded by forecast/run_comparison.py
 # ---- training -----------------------------------------------------------------
 optimizer: Adam         # class name in torch.optim
 learning_rate: 0.001

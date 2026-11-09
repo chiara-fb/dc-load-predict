@@ -105,11 +105,7 @@ def fit_encdec(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamespa
         
         with torch.no_grad():
             for x, _ in tqdm(DataLoader(dataset, batch_size=cfg.batch_size)):
-                pred = model(x)
-                if getattr(cfg, "persistence", False):
-                    # same transformation as forecast.trainer.Trainer.iter_step
-                    pred = x[0][:, -cfg.out_seq_len:, :1] + 2 * pred - 1
-                y_pred.append(pred.squeeze(-1).numpy())
+                y_pred.append(model(x).squeeze(-1).numpy())
         
         # retrieves the original indices in the dataset
         rows = np.concatenate([np.arange(c, p) for _, c, p in dataset.index_map])
@@ -225,11 +221,13 @@ def main() -> None:
 
     y_true = df_processed.set_index(["timestamp", "item_id"])["target"]
 
-    folder = output / dt.now().strftime("%Y%m%d_%H%M%S")
+    if args.encdec_version is None: 
+        folder = output / dt.now().strftime("%Y%m%d_%H%M%S")
+    else: 
+        folder = output / Path(args.encdec_version).parent.names
     os.makedirs(folder, exist_ok=True)
     
     for name, val in kwargs.items():
-
         if args.only_steps and name not in args.only_steps:
             print(f"Skipping {name}...") if args.verbose else None
             continue

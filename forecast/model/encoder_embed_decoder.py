@@ -1,6 +1,8 @@
 import torch
 import torch.nn as nn
-from forecast.model.encoder_decoder import Encoder
+# CLAUDE start
+from forecast.model.encoder_decoder import Encoder, scale_window, unscale_output
+# CLAUDE end
 from shared.data import CYCLICAL_FEATURES
 
 # EmbedDecoder
@@ -82,6 +84,9 @@ class EncoderEmbedDecoder(nn.Module):
 
     def forward(self, x):
         enc_inp, dec_inp, static = x
+        # CLAUDE start
+        enc_inp, stats = scale_window(enc_inp, getattr(self, "scaling", "none"))
+        # CLAUDE end
         enc_output, enc_hidden = self.encoder(enc_inp)
         # hidden state dim: rnn_layers x batchsize x hidden size
         prev_hidden = enc_hidden
@@ -106,9 +111,10 @@ class EncoderEmbedDecoder(nn.Module):
             )
             y_prev = rnn_output
             dec_output[:, i] = rnn_output.squeeze(1)
-            
-        output = nn.Sigmoid()(dec_output)
-        return output
+
+        # CLAUDE start
+        return unscale_output(dec_output, stats)
+        # CLAUDE end
 
     def to_device(self, device):
         """move layers of all blocks (encoder, decoder) to device"""

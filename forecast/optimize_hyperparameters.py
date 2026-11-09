@@ -43,7 +43,7 @@ def parse_args() -> tuple[argparse.Namespace, dict[str, list]]:
     )
     parser.add_argument("--config", type=str, default="input/config.yaml")
     # by default, use data path and regr path as in the config file
-    parser.add_argument("--data_path", type=str, default="input/raw/")
+    parser.add_argument("--data_path", type=str, default="input/raw/ukpn-data-centre-demand-profiles.parquet")
     parser.add_argument("--regr_path", type=str, default="input/weather.parquet")
     parser.add_argument("--output", type=str, default="runs/hyperparameter_search")
     parser.add_argument(

@@ -129,10 +129,6 @@ class Trainer:
 
     def iter_step(self, X, Y):
         Y_pred = self.model(X)
-        if getattr(self.cfg, "residual", False):
-            # residual learning: the sigmoid output in (0, 1) becomes a change in (-1, 1) from the same hour of the
-            # previous day, i.e. from the last out_seq_len hours of the context (the persistence forecast)
-            Y_pred = X[0][:, -Y.shape[1]:, :1] + 2 * Y_pred - 1
         loss = self.criterion(Y_pred, Y)
         output = Y_pred.flatten(), Y.flatten()                  
         mae = MeanAbsoluteError().to(self.device)

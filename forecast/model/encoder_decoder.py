@@ -2,6 +2,30 @@ import torch
 import torch.nn as nn
 from shared.data import CYCLICAL_FEATURES
 
+
+def scale_window(enc_inp):
+    """Scale the target (column 0) of each context window by its own mean and std, as in RevIN.
+    The other columns (time features, regressors) are already on fixed scales and stay as they are.
+    Parameters:
+        enc_inp: batch x in_seq_len x features, target in column 0
+    Returns:
+        enc_inp: the input with the scaled target
+        stats: (mu, sigma), each batch x 1 x 1
+    """
+    y = enc_inp[:, :, :1]
+    mu = y.mean(dim=1, keepdim=True)
+    sigma = y.std(dim=1, keepdim=True).clamp(min=0.01)  # clamping keeps nearly flat windows from being blown up by the scaling
+    return torch.cat(((y - mu) / sigma, enc_inp[:, :, 1:]), dim=-1), (mu, sigma)
+
+
+def unscale_output(dec_output, stats):
+    """Turn the decoder output back into utilisation: sigmoid without scaling, mu + sigma * output with it."""
+    if stats is None:
+        return nn.Sigmoid()(dec_output)
+    mu, sigma = stats
+    return dec_output * sigma + mu
+
+
 #Encoder
 class Encoder(nn.Module):
     def __init__(self, rnn_layers, input_feature_len, sequence_len, hidden_size):
@@ -109,6 +133,10 @@ class EncoderDecoder(nn.Module):
     def forward(self, x):
         enc_inp, dec_inp, static = x
 
+        # if scaling by window, scales and returns stats: = (mean, std)
+        if getattr(self, "scaling", False) == "window":
+            enc_inp, stats = scale_window(enc_inp)
+
         # if no encodings are provided, set static to None
         if self.enc_size == 0:
             static = None
@@ -118,7 +146,6 @@ class EncoderDecoder(nn.Module):
         prev_hidden = enc_hidden
         # uncomment to null the encoder hidden state for testing
         # prev_hidden = torch.zeros(self.rnn_layers, enc_input.size(0), self.hidden_size).float()
-
         # y_prev = enc_inp[:, -1:, :self.out_feat_len]
         y_prev = enc_inp[:, -1:, : 1]
 
@@ -137,9 +164,12 @@ class EncoderDecoder(nn.Module):
             )
             y_prev = rnn_output
             dec_output[:, i] = rnn_output.squeeze(1)
-        
-        output = nn.Sigmoid()(dec_output)
-        return output
+
+        if getattr(self, "scaling", False) == "window":        
+            return unscale_output(dec_output, stats)
+
+        #TODO: here the sigmoid activation of the output was removed. Check whether it was a good idea
+        return dec_output
 
     def to_device(self, device):
         """move layers of all blocks (encoder, decoder) to device"""
