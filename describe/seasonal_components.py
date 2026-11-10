@@ -20,7 +20,6 @@ import seaborn as sns
 import yaml
 from matplotlib.gridspec import GridSpec
 from matplotlib.patches import Patch, Rectangle
-from scipy.cluster.hierarchy import leaves_list, linkage
 
 from shared.plot import build_palette, group_legend, heatmap_with_side_bars
 from shared.select import load_sample_data
@@ -31,8 +30,6 @@ from shared.select import load_sample_data
 
 def compute_trend(df: pd.DataFrame, meta: pd.DataFrame, palette: dict, hue:str, rolling_days:int=30*6) -> tuple[plt.Figure, pd.DataFrame]:
     """05 - fleet trend over time."""
-
-    #TODO: experiment with different rolling length and one subplot per hue category
 
     summary = {}
 
@@ -60,7 +57,7 @@ def compute_seasonal_coefficients(df: pd.DataFrame, weather: pd.DataFrame | None
                                   ) -> tuple[plt.Figure, pd.DataFrame]:
     """06 - per-unit OLS of demeaned hourly utilisation on
 
-        trend (years) + sin/cos of hour of day + is_weekend + sin/cos of time of year + tmax_above_25
+        trend (years) + sin/cos of hour of day + is_weekend + sin/cos of time of year + tavg_above_20
 
     Each sin/cos pair a*sin + b*cos is one wave A*cos(theta - phi), summarised as its swing
     (peak to trough, 2A) and the time of its peak (phi); trend, weekend and hot-day effects are
@@ -88,7 +85,7 @@ def compute_seasonal_coefficients(df: pd.DataFrame, weather: pd.DataFrame | None
 
     if weather is not None: 
         components += ["hot day"]
-        X = X.join(weather["tmax_above_20"])
+        X = X.join(weather["tavg_above_20"])
 
 
     summary = pd.DataFrame(columns=components, dtype=float)
@@ -105,7 +102,7 @@ def compute_seasonal_coefficients(df: pd.DataFrame, weather: pd.DataFrame | None
         }) / summary.loc[unit, components[0]]
 
         if weather is not None: 
-            summary.loc[unit, "hot day"] = (betas["tmax_above_20"] / 
+            summary.loc[unit, "hot day"] = (betas["tavg_above_20"] / 
                                             summary.loc[unit, components[0]])
     order = summary.sort_values("mean", ascending=False).index
 
@@ -129,15 +126,17 @@ def compute_seasonal_coefficients(df: pd.DataFrame, weather: pd.DataFrame | None
 
 
 def calendar(df: pd.DataFrame, weather: pd.DataFrame | None) -> plt.Figure:
-    """10 - fleet-wide utilisation per day relative to each unit's own average.
+    """10 - fleet-wide utilisation per day relative to each unit's own average in that year.
     Days with max temperature above 20 degC are framed in yellow."""
     # daily = df.resample("D").mean()
     # median = (daily / daily.mean()).median(axis=1)
-    daily_rel = df.resample("D").mean() / df.mean()
+    daily = df.resample("D").mean()
+    # each unit's own mean within the same calendar year, so level shifts between years drop out
+    daily_rel = daily / daily.groupby(daily.index.year).transform("mean")
     median = daily_rel.median(axis=1)
     if weather is not None:
         weather = weather.resample("D").first()
-        hot = weather["tmax_above_20"]
+        hot = weather["tavg_above_20"]
 
     deviation = float(np.nanpercentile((median - 1).abs(), 98))
     print("Deviation:", deviation)
@@ -169,10 +168,10 @@ def calendar(df: pd.DataFrame, weather: pd.DataFrame | None) -> plt.Figure:
     # cax = fig.add_axes([0.25, 0.06, 0.4, 0.02])
     cax = fig.add_axes([0.4, 0.06, 0.4, 0.02])
     fig.colorbar(axes[0, 0].collections[0], cax=cax, orientation="horizontal",
-                 label="Fleet median of utilisation / unit's own mean")
+                 label="Fleet median of utilisation / unit's own yearly mean")
     if weather is not None:
         hot_handle = Patch(facecolor="none", edgecolor="gold", linewidth=2,
-                           label="Maximum daily temperature above 20 °C")
+                           label="Average daily temperature above 20 °C")
         # fig.legend(handles=[hot_handle], loc="center left", bbox_to_anchor=(0.68, 0.07), frameon=False)
         fig.legend(handles=[hot_handle], loc="center left", bbox_to_anchor=(0.125, 0.07), frameon=False)
 

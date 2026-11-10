@@ -34,7 +34,7 @@ max_offline_share: 0.3      # drop units whose share of offline hours is higher 
 max_overload_obs: 48        # drop units with more obs higher than 1 (load above connection capacity) threshold
 min_unique_obs: 2           # drop units with 1 constant value for utilization ratio
 time_features: ["hour" ,"quarter", "is_weekday","is_holiday"] # temporal features to be added to the model
-regr_features: ["tmax_above_20"] # additional regressors e.g. demand / weather
+regr_features: ["tavg", "tmax_above_20"] # additional regressors e.g. demand / weather
 
 # the test is run on the last year for all units
 years: [2023, 2024, 2025] 
@@ -67,6 +67,7 @@ seed: 42
 rnn_layers: 2
 hidden_size: 1024
 emb_size: 32           # embedding models only
+scaling: true         # if true, scales by window: scale each context window by its own mean and std (forecast/model/encoder_decoder.py)
 # ---- training -----------------------------------------------------------------
 optimizer: Adam         # class name in torch.optim
 learning_rate: 0.001

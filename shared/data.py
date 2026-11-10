@@ -33,6 +33,10 @@ def process_data(df, cfg: SimpleNamespace, regr_df:pd.DataFrame|None=None, dropn
                                       'unit': 'item_id'}) 
 
     if regr_df is not None: 
+        # scale regressors by their maximum value during training; booleans stay 0/1
+        train_years = regr_df.index.year < cfg.years[-1]
+        scale = regr_df[train_years].abs().max().replace(0, 1)
+        regr_df = regr_df / scale
         df_processed = df_processed.join(regr_df, on="timestamp")
 
     for feat in getattr(cfg, "time_features", []): 
