@@ -224,7 +224,7 @@ def main() -> None:
     if args.encdec_version is None: 
         folder = output / dt.now().strftime("%Y%m%d_%H%M%S")
     else: 
-        folder = output / Path(args.encdec_version).parent.names
+        folder = output / Path(args.encdec_version).parent.name
     os.makedirs(folder, exist_ok=True)
     
     for name, val in kwargs.items():
