@@ -12,6 +12,8 @@ def save_encdec_model(model, # torch.nn.Module
                       output_dir: Path):
     """Saves model weights, model config and embeddings respectively to 
     a .pt, .yaml and .pkl in the given directory"""
+
+    output_dir.mkdir(exist_ok=True)
     
     for name, param in model.named_parameters():
         if "emb_layer" in name:

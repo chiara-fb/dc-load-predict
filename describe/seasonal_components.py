@@ -127,7 +127,7 @@ def compute_seasonal_coefficients(df: pd.DataFrame, weather: pd.DataFrame | None
 
 def calendar(df: pd.DataFrame, weather: pd.DataFrame | None) -> plt.Figure:
     """10 - fleet-wide utilisation per day relative to each unit's own average in that year.
-    Days with max temperature above 20 degC are framed in yellow."""
+    Days with average temperature above 20 degC are framed in yellow."""
     # daily = df.resample("D").mean()
     # median = (daily / daily.mean()).median(axis=1)
     daily = df.resample("D").mean()
@@ -168,7 +168,7 @@ def calendar(df: pd.DataFrame, weather: pd.DataFrame | None) -> plt.Figure:
     # cax = fig.add_axes([0.25, 0.06, 0.4, 0.02])
     cax = fig.add_axes([0.4, 0.06, 0.4, 0.02])
     fig.colorbar(axes[0, 0].collections[0], cax=cax, orientation="horizontal",
-                 label="Fleet median of utilisation / unit's own yearly mean")
+                 label="Median relative utilisation rate (each unit scaled by its own early mean)")
     if weather is not None:
         hot_handle = Patch(facecolor="none", edgecolor="gold", linewidth=2,
                            label="Average daily temperature above 20 °C")
@@ -176,7 +176,7 @@ def calendar(df: pd.DataFrame, weather: pd.DataFrame | None) -> plt.Figure:
         fig.legend(handles=[hot_handle], loc="center left", bbox_to_anchor=(0.125, 0.07), frameon=False)
 
     # fig.suptitle("Fleet-wide utilisation by day (red = busier than usual, blue = quieter)", y=0.97)
-    fig.suptitle("Median utilisation rate")
+    fig.suptitle("Sample median utilisation rate")
     return fig
 
 
