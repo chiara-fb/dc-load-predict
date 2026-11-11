@@ -12,9 +12,9 @@ Remarks:
 
 Run from the repo root and open the printed address in a browser:
 
-    python describe/interactive_explorer.py
-    python describe/interactive_explorer.py --data input/other.parquet --port 8060
-    python describe/interactive_explorer.py --errors output/forecasts/20261104_145012   
+    python evaluate/interactive_explorer.py
+    python evaluate/interactive_explorer.py --data input/other.parquet --port 8060
+    python evaluate/interactive_explorer.py --errors output/forecasts/20261104_145012   
     
     --> last cmd line would plot both true values and true values + errors from the given folder
     

@@ -67,15 +67,15 @@ seed: 42
 rnn_layers: 2
 hidden_size: 1024
 emb_size: 32           # embedding models only
-scaling: true         # if true, scales by window: scale each context window by its own mean and std (forecast/model/encoder_decoder.py)
+scaling: true           # if true, scales by window: scale each context window by its own mean and std (forecast/model/encoder_decoder.py)
 # ---- training -----------------------------------------------------------------
 optimizer: Adam         # class name in torch.optim
 learning_rate: 0.001
-lr_step_size: 1000      # StepLR: multiply the learning rate by gamma every lr_step_size batches
-gamma: 0.9
+lr_step_size: 500      # StepLR: multiply the learning rate by gamma every lr_step_size batches. Previous value: 1000
+gamma: 0.7             # Learning rate decay (lower values == faster decay). Previous value: 0.9
 min_learning_rate: 0.00001  # the scheduler stops stepping below this
 criterion: L1Loss      # class name in torch.nn, can be MSELoss, L1Loss
 batch_size: 64
-epochs: 1
-val_steps: 100          # validate on one batch every val_steps training batches
-early_stop_steps: 5     # consecutive validation loss increases before stopping
+epochs: 5         
+val_steps: 50           # validate on one batch every val_steps training batches. Previous value: 100
+early_stop_steps: 5     # consecutive validation loss increases before stopping. Previous value: 10

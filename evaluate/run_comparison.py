@@ -9,7 +9,7 @@ The windows are those of shared.data.generate_index_map: in_seq_len hours of con
 followed by out_seq_len forecast hours, within one split. Since process_data keeps whole
 days only, the forecasts are issued at local midnight. Run from the repo root:
 
-    python forecast/run_comparison.py"""
+    python evaluate/run_comparison.py"""
 
 import argparse
 import os
@@ -239,7 +239,11 @@ def main() -> None:
             err = pd.concat(err_dict.values()).rename("error")
             err.to_csv(folder / f"errors_{name}.csv")
             summary = summarize(err_dict, y_true)
-            summary.to_csv(folder / f"summary_{name}.csv")
+            # long format (item_id, step, metric, value): one header row, readable by plain pd.read_csv
+            (summary.melt(ignore_index=False, value_name="value")
+                    .rename_axis("item_id")
+                    .reset_index()
+                    .to_csv(folder / f"summary_{name}.csv", index=False))
             print(f"{name} summary saved.") if args.verbose else None
         except Exception as e:
             print(f"{name} fails: {e}") if args.verbose else None

@@ -14,8 +14,7 @@ dc-load-predict/
 ├── describe/
 │   ├── statistical_analysis.py       # statistics on hourly DC usage (overview, distribution, correlation, partial autocorrelation)
 │   ├── seasonal_components.py        # fleet trend over time, trend and seasonal coefficients per unit, fleet-wide calendar
-│   ├── grid_impact.py                # how DCs impact the electricity grid (peakiness, correlation with system load, forecastability)
-│   └── interactive_explorer.py       # Dash app to browse the utilisation of each unit and group
+│   └── grid_impact.py                # how DCs impact the electricity grid (peakiness, correlation with system load, forecastability)
 ├── forecast/
 │   ├── model/
 │   │   ├── encoder_decoder.py        # base GRU encoder/decoder
@@ -25,7 +24,8 @@ dc-load-predict/
 │   ├── trainer.py                    # training loop, logging, early stopping
 │   └── optimize_hyperparameters.py   # optuna hyperparameter search entry point
 ├── evaluate/
-│   └── run_comparison.py             # compare day-ahead forecasts of persistence, panel regression, encoder-decoder and Chronos-2
+│   ├── run_comparison.py             # compare day-ahead forecasts of persistence, panel regression, encoder-decoder and Chronos-2
+│   └── interactive_explorer.py       # Dash app to browse the utilisation of each unit and group, optionally with forecasts (--errors)
 ├── input/
 │   ├── raw/                          # raw data (untracked)
 │   ├── config.yaml
@@ -51,6 +51,15 @@ pip install -e .
 ```
 
 The editable install (`-e`) makes `shared`, `forecast` and `evaluate` importable from every script, so they can be run from the repo root, e.g. `python describe/grid_impact.py`.
+
+## Usage
+
+```
+python evaluate/run_comparison.py --verbose
+python evaluate/interactive_explorer.py --errors output/forecasts/<run_folder>
+```
+
+`run_comparison.py` writes `errors_<model>.csv` and `summary_<model>.csv` (long format: `item_id, step, metric, value`) to a run folder under `output/forecasts/`.
 
 ## Raw data sources
 
