@@ -228,7 +228,7 @@ class Trainer:
                     global_step=epoch,
                     label_img=generate_label_img(self.cfg, 
                                                  metadata=self.metadata,
-                                                 size=10),
+                                                 size=30),
                 )
 
             self.log_metrics({"Epoch/loss": avg_loss / train_size,
@@ -307,7 +307,7 @@ def main() -> None:
 
 
     # Save model, embeddings and config to output directory
-    save_encdec_model(model=trainer.model, cfg=cfg, output_dir=output_dir)
+    save_encdec_model(model=trainer.model, cfg=cfg, output_dir=output_dir, verbose=args.verbose)
 
 
 

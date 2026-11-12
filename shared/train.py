@@ -9,7 +9,8 @@ from pathlib import Path
 
 def save_encdec_model(model, # torch.nn.Module
                       cfg: SimpleNamespace, 
-                      output_dir: Path):
+                      output_dir: Path, 
+                      verbose:bool=False):
     """Saves model weights, model config and embeddings respectively to 
     a .pt, .yaml and .pkl in the given directory"""
 
@@ -24,6 +25,9 @@ def save_encdec_model(model, # torch.nn.Module
     torch.save(model.state_dict(), output_dir / "weights.pth")
     with open(output_dir / "config.yaml", "w") as f:
         yaml.dump(cfg.__dict__, f)
+
+    if verbose:
+        print(f"Results saved to {output_dir}.")
 
 
 
@@ -60,7 +64,7 @@ def to_image(hex_code: str, shape: str, size: int = 10) -> torch.tensor:
     mask = shape_mask.get(shape, lambda x, y: torch.zeros_like(x, dtype=torch.bool))  # Default to an empty mask if shape is not recognized
     shape_tensor = mask(x, y).float().unsqueeze(0).repeat(3, 1, 1)
     rgb_tensor = rgb_tensor.view(3, 1, 1).repeat(1, size, size)
-    rgb_tensor = rgb_tensor * shape_tensor
+    rgb_tensor = rgb_tensor * (1 - shape_tensor) # makes the background black
 
     return rgb_tensor
 
