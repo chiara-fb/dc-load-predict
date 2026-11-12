@@ -24,8 +24,8 @@ import pandas as pd
 import seaborn as sns
 import yaml
 
-from shared.plot import build_palette, group_legend
-from shared.select import load_sample_data
+from output.forecasts.shared.plot import build_palette, group_legend
+from output.forecasts.shared.select import load_sample_data
 
 
 def daily_load_factor(df: pd.DataFrame) -> pd.DataFrame:

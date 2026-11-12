@@ -26,8 +26,8 @@ from matplotlib.gridspec import GridSpec
 from scipy.cluster.hierarchy import linkage
 from scipy.spatial.distance import squareform
 from statsmodels.tsa.stattools import acf, levinson_durbin
-from shared.plot import build_palette, group_legend, heatmap_with_side_bars
-from shared.select import load_sample_data
+from output.forecasts.shared.plot import build_palette, group_legend, heatmap_with_side_bars
+from output.forecasts.shared.select import load_sample_data
 
 
 
