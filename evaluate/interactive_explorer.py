@@ -36,7 +36,7 @@ import yaml
 from PIL import Image
 from plotly.colors import sample_colorscale, unlabel_rgb
 from plotly.subplots import make_subplots
-
+from shared.data import compute_peak_hours
 from shared.plot import build_palette
 from shared.select import load_sample_data
 
@@ -48,7 +48,8 @@ PANELS = (
     ("MS", "Monthly", 2.0),
 )
 VIEWS = {"unit": "Single data centre", "Type": "Average by data centre type", "Voltage": "Average by voltage level"}
-INK, MUTED, GRID, SURFACE = "#0b0b0b", "#898781", "#e1e0d9", "#fcfcfb"
+INK, MUTED, GRID, SURFACE, PEAK = "#0b0b0b", "#898781", "#e1e0d9", "#fcfcfb", "#FF0000"
+
 TMAX_COLORSCALE = "RdBu_r"  # blue (cold) to red (hot)
 WEEK = 168
 DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
@@ -119,12 +120,14 @@ def load_forecast(path: Path, hourly: pd.DataFrame) -> pd.DataFrame:
     return hourly + errors.reindex(index=hourly.index, columns=hourly.columns)
 
 
-
 def build_figure(series: dict[str, pd.Series], colors: dict[str, str], title: str, background: dict | None = None,
-                 forecast: tuple[str, pd.Series, pd.Series] | None = None) -> go.Figure:  
+                 forecast: tuple[str, pd.Series, pd.Series] | None = None,
+                 peak: pd.Series | None = None) -> go.Figure:  #CLAUDE: + marked
     """Three stacked panels (hourly, daily, monthly) of every series, sharing the x axis,
     on the temperature background from tmax_background when `background` is given.
-    `forecast` (name, forecast, true values) is drawn on top as a thick dashed black line."""  #TODO: make this clearer in the format
+    `forecast` (name, forecast, true values) is drawn on top as a thick dashed black line.
+    `marked` (peak hours from peak_hours, for a single series) is drawn as dots on the
+    hourly panel (peak hours) and on the daily panel (days with at least one of them).""" 
     fig = make_subplots(
         rows=len(PANELS), cols=1, shared_xaxes=True, vertical_spacing=0.05,
         subplot_titles=[panel_title for _, panel_title, _ in PANELS],
@@ -155,6 +158,22 @@ def build_figure(series: dict[str, pd.Series], colors: dict[str, str], title: st
                 ),
                 row=row, col=1,
             )
+            # (the hour itself, or the day's mean); a period is marked if any of its hours is flagged.
+            # legendgroup makes one legend click toggle the dots in both panels, and only row 1 adds the legend entry
+            if peak is not None:
+                # for kind, flags in marked.items():
+                flagged = peak.astype(int).resample(rule).max() == 1
+                points = rmean[flagged.reindex(rmean.index, fill_value=False)]
+                fig.add_trace(
+                    go.Scattergl(
+                        x=points.index, y=points.to_numpy(), name="Peak", legendgroup="Peak",
+                        showlegend=row == 1, mode="markers", 
+                        marker={"symbol": "circle", "size": 7, "color": PEAK},
+                        hovertemplate="%{y:.3f}<extra>Peak</extra>",
+                    ),
+                    row=row, col=1,
+                )
+                pass
 
         if forecast is not None:
             # the true values (third item) are not used since resample_forecast was removed
@@ -181,7 +200,8 @@ def build_figure(series: dict[str, pd.Series], colors: dict[str, str], title: st
         title={"text": title, "x": 0, "xanchor": "left", "font": {"size": 16, "color": INK}},
         height=1000, template="plotly_white", paper_bgcolor=SURFACE, plot_bgcolor=SURFACE,
         font={"family": "system-ui, -apple-system, Segoe UI, sans-serif", "color": INK},
-        hovermode="x unified", showlegend=len(series) > 1 or forecast is not None,  
+        #CLAUDE: the legend is also needed to name (and toggle) the peak dots
+        hovermode="x unified", showlegend=len(series) > 1 or forecast is not None or peak is not None,
         legend={"orientation": "h", "yanchor": "bottom", "y": 1.03, "xanchor": "right", "x": 1},
         margin={"l": 70, "r": 20, "t": 90, "b": 40},
     )
@@ -209,7 +229,8 @@ def unit_label(unit: int, meta: pd.DataFrame) -> str:
 
 
 def create_app(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, tmax: pd.Series | None = None,
-               forecasts: dict[str, pd.DataFrame] | None = None) -> Dash:  
+               forecasts: dict[str, pd.DataFrame] | None = None,
+               peaks: pd.DataFrame | None = None) -> Dash:  
     background = None
     if tmax is not None:
         tmax = tmax[hourly.index[0].floor("D"):hourly.index[-1]]
@@ -224,7 +245,8 @@ def create_app(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, tmax: pd
 
         ## the forecast tuple is what build_figure expects: (legend name, forecast, true values)
         forecast = None if method == NO_FORECAST else (f"Forecast ({method})", forecasts[method][unit], hourly[unit])
-        return build_figure({name: hourly[unit]}, {name: palette["Type"][meta.loc[unit, "Type"]]}, name, background, forecast)
+        peak = None if peaks is None else peaks[unit]
+        return build_figure({name: hourly[unit]}, {name: palette["Type"][meta.loc[unit, "Type"]]}, name, background, forecast, peak)
 
     group_figures = {column: group_figure(hourly, meta, palette, column, background) for column in ("Type", "Voltage")}
 
@@ -285,7 +307,7 @@ def create_app(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, tmax: pd
     def update(view: str, unit: int, method: str) -> Patch:  
         fig = group_figures[view] if view != "unit" else unit_figure(unit, method) 
         patched = Patch()
-        patched["data"] = fig.to_plotly_json()["data"]
+        patched["data"] = fig.to_plotly_json()["data"]  # the peak dots are traces, so they come along here
         patched["layout"]["title"]["text"] = fig.layout.title.text
         patched["layout"]["showlegend"] = fig.layout.showlegend
         return patched
@@ -300,7 +322,6 @@ def main() -> None:
     parser.add_argument("--weather", type=str, default="input/weather.parquet")
     parser.add_argument("--errors", type=str, default=None, help="folder with errors from evaluate/run_comparison.py")
     parser.add_argument("--port", type=int, default=8050)
-    parser.add_argument("--debug", action="store_true", help="Run Dash in debug mode (auto-reload)")
     args = parser.parse_args()
 
     with open(Path(args.config)) as f:
@@ -330,7 +351,18 @@ def main() -> None:
         forecasts = None
 
 
-    create_app(df, meta, build_palette(meta, cfg), tmax, forecasts).run(port=args.port, debug=args.debug)  
+    peak_threshold = getattr(cfg, "peak_threshold", None)
+    peak_window = getattr(cfg, "peak_window", None)
+    if peak_threshold is not None:
+        print(f"Marking peak (> {1 + peak_threshold:g}x) hours and days, "
+              f"relative to the trailing {peak_window} rolling mean.")
+
+        peaks = compute_peak_hours(df, cfg)
+    
+    else: 
+        peaks = None 
+
+    create_app(df, meta, build_palette(meta, cfg), tmax, forecasts, peaks).run(port=args.port)
 
 
 if __name__ == "__main__":

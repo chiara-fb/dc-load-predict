@@ -17,6 +17,17 @@ BOOLEAN_FEATURES = {"is_weekday": lambda t: t.dayofweek < 5,
                     "is_holiday": lambda t: t.date.isin(UK_HOLIDAYS)}
 
 
+def compute_peak_hours(s: pd.Series, cfg: SimpleNamespace) -> pd.Series:
+    """Return a boolean pd.Series of peak hours of utilisation rate. 
+      - an hour is a *peak* if its utilisation is above (1 + cfg.threshold) x the rolling mean
+      - a day is a peak day if it has at least one peak hour.
+      - trailing rolling mean is which covers cfg.peak_window up to and including the hour
+    """
+    rolling_mean = s.rolling(cfg.peak_window).mean()
+    is_peak = s > (1 + cfg.peak_threshold) * rolling_mean
+    
+    return is_peak.astype(float)
+
 
 def process_data(df, cfg: SimpleNamespace, regr_df:pd.DataFrame|None=None, dropna:bool=True) -> pd.DataFrame:
     """Long table (timestamp, item_id, target, regressors, time features) of the hourly utilisation.
@@ -31,6 +42,11 @@ def process_data(df, cfg: SimpleNamespace, regr_df:pd.DataFrame|None=None, dropn
     # change default column names from load_sample_data
     df_processed = df_processed.rename(columns={0: 'target',
                                       'unit': 'item_id'}) 
+
+    if getattr(cfg, "transform") == "peak": 
+        df_processed = df_processed.rename(columns={"target": "utilisation_rate"})
+        df_processed["target"] = (df_processed.groupby("item_id")
+                                  .apply(lambda s: compute_peak_hours(s, cfg)))
 
     if regr_df is not None: 
         # scale regressors by their maximum value during training; booleans stay 0/1
@@ -56,7 +72,9 @@ def process_data(df, cfg: SimpleNamespace, regr_df:pd.DataFrame|None=None, dropn
             raise Exception("Feature must be one of hour, dayofweek, quarter, month, is_weekday or is_holiday.")
 
     # Makes sure that dataframe is in a format compatible with DictDataset and TensorDataset
-    first = ["timestamp", "item_id", "target"]
+    first = ["timestamp", "item_id", "target"] 
+    if getattr(cfg, "process") == "peak": 
+        first.append("utilisation_rate")
     df_processed = df_processed.sort_values(by=["item_id", "timestamp"]).reset_index(drop=True)
     df_processed = df_processed[first + [c for c in df_processed.columns if c not in first]]
 
@@ -156,6 +174,8 @@ class DictDataset(Dataset):
             elif col == "target": 
                 context["target"] = self.df.iloc[i:j]["target"].values
                 output["target"] = self.df.iloc[j:k]["target"].values
+            elif col == "utilisation_rate": 
+                past_cov[col] = self.df.iloc[i:j][col].values
             else: 
                 past_cov[col] = self.df.iloc[i:j][col].values
                 future_cov[col] = self.df.iloc[j:k][col].values
@@ -191,7 +211,7 @@ class TensorDataset(DictDataset):
         # target_tf = self.df[context_idx:pred_idx, [1]]
 
         context, output = super().__getitem__(idx)
-        past_cov =  context["past_covariates"]       
+        past_cov = context["past_covariates"]       
         future_cov = context["future_covariates"]
 
         future = torch.stack([
@@ -207,5 +227,4 @@ class TensorDataset(DictDataset):
         target = torch.tensor(output["target"], device=self.device)
         target = target.unsqueeze(dim=-1)
 
-        
         return (past, future, item), target

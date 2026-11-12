@@ -119,7 +119,11 @@ class Trainer:
         self.scheduler = optim.lr_scheduler.StepLR(
             self.optimizer, step_size=cfg.lr_step_size, gamma=cfg.gamma
         )
-        self.criterion = getattr(nn, self.criterion)()
+        if getattr(cfg, "transform") == "peak":
+            pos_weight = torch.tensor([cfg.pos_weight], dtype=torch.float64)
+            self.criterion = nn.BCEWithLogitsLoss(pos_weight)
+        else: 
+            self.criterion = nn.L1Loss()
         self.init_dataloaders(train_dataset, val_dataset)
         self.writer_dir = writer_dir
         self.writer = None

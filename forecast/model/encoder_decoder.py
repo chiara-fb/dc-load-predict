@@ -107,23 +107,25 @@ class EncoderDecoder(nn.Module):
         for key, val in vars(self.cfg).items():
             setattr(self, key, val)
 
-
         time_feat = getattr(cfg, "time_features",[])
         regr_feat = getattr(cfg, "regr_features",[])
+        peak_pred =  1 if getattr(cfg, "transform") == "peak" else 0
+
         time_feat_len = [2 if x in CYCLICAL_FEATURES else 1 for x in time_feat]
-        num_regressors = sum(time_feat_len) + len(regr_feat)
+        future_cov = sum(time_feat_len) + len(regr_feat)
+        past_cov = 1 + peak_pred + future_cov
         enc_size = len(self.cfg.units)
 
         self.encoder = Encoder(
             rnn_layers=self.rnn_layers,
-            input_feature_len=num_regressors + 1,
+            input_feature_len=past_cov,
             sequence_len=self.in_seq_len,
             hidden_size=self.hidden_size,
             # rnn_dropout=self.enc_dropout,
         )
 
         self.decoder_cell = Decoder(
-            num_regressors=num_regressors,
+            num_regressors=future_cov,
             hidden_size=self.hidden_size,
             # dropout=cfg.dec_dropout,
             rnn_layers=self.rnn_layers,
@@ -134,7 +136,7 @@ class EncoderDecoder(nn.Module):
         enc_inp, dec_inp, static = x
 
         # if scaling by window, scales and returns stats: = (mean, std)
-        if getattr(self, "scaling", False):
+        if getattr(self, "transform", False) == "window_scaling":
             enc_inp, stats = scale_window(enc_inp)
 
         # if no encodings are provided, set static to None
@@ -162,12 +164,15 @@ class EncoderDecoder(nn.Module):
             rnn_output, prev_hidden = self.decoder_cell(
                 step_decoder_input, prev_hidden, static
             )
-            y_prev = rnn_output
+            if getattr(self, "transform", False) == "peak": 
+                y_prev = torch.sigmoid(rnn_output)
+            else:
+                y_prev = rnn_output
             dec_output[:, i] = rnn_output.squeeze(1)
 
-        if getattr(self, "scaling", False):        
+        if getattr(self, "transform", False) == "window_scaling":        
             return unscale_output(dec_output, stats)
-        #TODO: here the sigmoid activation of the output was removed. Check whether it was a good idea
+
         return dec_output
 
     def to_device(self, device):

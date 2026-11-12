@@ -9,7 +9,7 @@
 #   src/model/*.py (EncoderDecoder, EncoderEmbedDecoder, EmbedEncoderDecoder)
 #       -> seed, rnn_layers, hidden_size, emb_size, enc_size, num_regressors, num_classes, in_seq_len, out_seq_len
 #   src/train.py (Trainer)
-#       -> optimizer, learning_rate, lr_step_size, gamma, min_learning_rate, criterion,
+#       -> optimizer, learning_rate, lr_step_size, gamma, min_learning_rate,
 #          batch_size, shuffle, seed, epochs, val_split, val_steps, early_stop_steps
 #   src/optimize_hyperparameters.py
 #       -> overrides data_file, epochs and seed from the command line, and searches
@@ -46,6 +46,7 @@ val_split: 0.2
 colors: ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#4a3aa7", "#e34948", "#898781", "#00a3b4"]
 hue: "Voltage" # "Voltage" or "Type"
 peak_threshold: 0.5
+peak_window: 30D # period use to determine whether an obs is a peak ()
 rc_params:
   font.size: 14
   axes.titlesize: 16
@@ -67,14 +68,14 @@ seed: 42
 rnn_layers: 2
 hidden_size: 1024
 emb_size: 8             # embedding models only
-scaling: true           # if true, scales by window: scale each context window by its own mean and std (forecast/model/encoder_decoder.py)
+transform: "peak"       # none or "window_scaling" (scale encdec context by mean and std), "peak" (target is true if hour is peak)
 # ---- training -----------------------------------------------------------------
 optimizer: Adam         # class name in torch.optim
+pos_weight: 7           # correction factor for BCEWithLogitsLoss (~ sqrt(n_neg / n_pos))
 learning_rate: 0.001
 lr_step_size: 500      # StepLR: multiply the learning rate by gamma every lr_step_size batches. Previous value: 1000
 gamma: 0.7             # Learning rate decay (lower values == faster decay). Previous value: 0.9
 min_learning_rate: 0.00001  # the scheduler stops stepping below this
-criterion: L1Loss      # class name in torch.nn, can be MSELoss, L1Loss
 batch_size: 64
 epochs: 5         
 val_steps: 50           # validate on one batch every val_steps training batches. Previous value: 100
