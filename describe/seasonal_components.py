@@ -21,8 +21,8 @@ import yaml
 from matplotlib.gridspec import GridSpec
 from matplotlib.patches import Patch, Rectangle
 
-from output.forecasts.shared.plot import build_palette, group_legend, heatmap_with_side_bars
-from output.forecasts.shared.select import load_sample_data
+from shared.plot import build_palette, group_legend, heatmap_with_side_bars
+from shared.select import load_sample_data
 
 
 # -------------------------------------------------------------------------- steps

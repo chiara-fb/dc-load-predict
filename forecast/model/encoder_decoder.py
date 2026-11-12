@@ -1,6 +1,6 @@
 import torch
 import torch.nn as nn
-from output.forecasts.shared.data import CYCLICAL_FEATURES
+from shared.data import CYCLICAL_FEATURES
 
 
 def scale_window(enc_inp):

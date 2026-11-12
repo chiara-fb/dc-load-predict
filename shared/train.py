@@ -2,7 +2,7 @@ import torch
 import pandas as pd
 import yaml
 import matplotlib.pyplot as plt
-from output.forecasts.shared.plot import build_palette
+from shared.plot import build_palette
 from types import SimpleNamespace
 from pathlib import Path
 

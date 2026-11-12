@@ -9,9 +9,9 @@ from torch.utils.data import Dataset
 from types import SimpleNamespace
 import yaml
 from torchmetrics.regression import MeanAbsoluteError, R2Score
-from output.forecasts.shared.train import prettify_config, generate_label_img, save_encdec_model
-from output.forecasts.shared.data import TensorDataset, train_val_split, process_data
-from output.forecasts.shared.select import load_sample_data
+from shared.train import prettify_config, generate_label_img, save_encdec_model
+from shared.data import TensorDataset, train_val_split, process_data
+from shared.select import load_sample_data
 from pathlib import Path
 # from cluster.model.encoder_decoder import EncoderDecoder
 from forecast.model.embed_encoder_decoder import EmbedEncoderDecoder

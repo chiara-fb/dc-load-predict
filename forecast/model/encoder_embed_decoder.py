@@ -3,7 +3,7 @@ import torch.nn as nn
 # CLAUDE start
 from forecast.model.encoder_decoder import Encoder, scale_window, unscale_output
 # CLAUDE end
-from output.forecasts.shared.data import CYCLICAL_FEATURES
+from shared.data import CYCLICAL_FEATURES
 
 # EmbedDecoder
 class EmbedDecoder(nn.Module):

@@ -16,9 +16,9 @@ import yaml
 from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
 from forecast.model.embed_encoder_decoder import EmbedEncoderDecoder
 # from model.encoder_embed_decoder import EncoderEmbedDecoder
-from output.forecasts.shared.data import TensorDataset
-from output.forecasts.shared.select import load_sample_data
-from output.forecasts.shared.train import save_encdec_model
+from shared.data import TensorDataset
+from shared.select import load_sample_data
+from shared.train import save_encdec_model
 from forecast.trainer import Trainer, load_datasets
 from datetime import datetime as dt
 

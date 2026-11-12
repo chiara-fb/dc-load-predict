@@ -36,9 +36,9 @@ import yaml
 from PIL import Image
 from plotly.colors import sample_colorscale, unlabel_rgb
 from plotly.subplots import make_subplots
-from output.forecasts.shared.data import compute_peak_hours
-from output.forecasts.shared.plot import build_palette
-from output.forecasts.shared.select import load_sample_data
+from shared.data import compute_peak_hours
+from shared.plot import build_palette
+from shared.select import load_sample_data
 
 # resampling rule, panel title and line width of each panel, top to bottom
 PANELS = (

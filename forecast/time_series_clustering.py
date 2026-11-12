@@ -67,8 +67,8 @@ from scipy.optimize import linear_sum_assignment
 from scipy.spatial.distance import pdist, squareform
 from sklearn.metrics import adjusted_rand_score, normalized_mutual_info_score, silhouette_score
 
-from output.forecasts.shared.plot import build_palette
-from output.forecasts.shared.select import load_sample_data
+from shared.plot import build_palette
+from shared.select import load_sample_data
 
 HEATMAP_FEATURES = ("mean", "cv", "zero_share", "daily_amp", "weekend_ratio", "acf_24", "acf_168", "trend_change_rel")
 FEATURE_LABELS = {
