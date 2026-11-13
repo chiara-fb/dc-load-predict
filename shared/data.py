@@ -23,8 +23,10 @@ def compute_peak_hours(s: pd.Series, cfg: SimpleNamespace) -> pd.Series:
       - a day is a peak day if it has at least one peak hour.
       - trailing rolling mean is which covers cfg.peak_window up to and including the hour
     """
-    rolling_mean = s.rolling(cfg.peak_window).mean()
-    is_peak = s > (1 + cfg.peak_threshold) * rolling_mean
+    s_eps = s + 0.001 # + epsilon for robustness in long periods of 0 mean
+    # found +1e-4 to be too mild, +1e-2 too aggressive
+    rolling_mean = s_eps.rolling(cfg.peak_window).mean()
+    is_peak = s_eps > (1 + cfg.peak_threshold) * rolling_mean
     
     return is_peak.astype(float)
 
@@ -45,8 +47,8 @@ def process_data(df, cfg: SimpleNamespace, regr_df:pd.DataFrame|None=None, dropn
 
     if getattr(cfg, "transform") == "peak": 
         df_processed = df_processed.rename(columns={"target": "utilisation_rate"})
-        df_processed["target"] = (df_processed.groupby("item_id")
-                                  .apply(lambda s: compute_peak_hours(s, cfg)))
+        df_processed["target"] = (df_processed.groupby("item_id")["utilisation_rate"]
+                                  .transform(lambda s: compute_peak_hours(s, cfg)))
 
     if regr_df is not None: 
         # scale regressors by their maximum value during training; booleans stay 0/1
@@ -73,7 +75,7 @@ def process_data(df, cfg: SimpleNamespace, regr_df:pd.DataFrame|None=None, dropn
 
     # Makes sure that dataframe is in a format compatible with DictDataset and TensorDataset
     first = ["timestamp", "item_id", "target"] 
-    if getattr(cfg, "process") == "peak": 
+    if getattr(cfg, "transform") == "peak": 
         first.append("utilisation_rate")
     df_processed = df_processed.sort_values(by=["item_id", "timestamp"]).reset_index(drop=True)
     df_processed = df_processed[first + [c for c in df_processed.columns if c not in first]]

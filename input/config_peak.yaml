@@ -1,0 +1,82 @@
+# Sample configuration for dc-load-predict.
+#
+#   clustering/statistical_analysis.py
+#       -> units, colors, years, rc_params
+#   clustering/time_series_clustering.py
+#       -> units, colors
+#   src/utils/data_utils.py (train_val_test_split, PandasDataset, TensorDataset)
+#       -> units, test_start, val_split, in_seq_len, out_seq_len
+#   src/model/*.py (EncoderDecoder, EncoderEmbedDecoder, EmbedEncoderDecoder)
+#       -> seed, rnn_layers, hidden_size, emb_size, enc_size, num_regressors, num_classes, in_seq_len, out_seq_len
+#   src/train.py (Trainer)
+#       -> optimizer, learning_rate, lr_step_size, gamma, min_learning_rate,
+#          batch_size, shuffle, seed, epochs, val_split, val_steps, early_stop_steps
+#   src/optimize_hyperparameters.py
+#       -> overrides data_file, epochs and seed from the command line, and searches
+#          rnn_layers, hidden_size and emb_size (the values below are then ignored)
+
+# ---- data -------------------------------------------------------------------
+data_path: input/raw/ukpn-data-centre-demand-profiles.parquet
+regr_path: input/weather.parquet
+# data centre ids (the number after "#" in anonymised_data_centre_name), in the
+# order used for columns, one-hot encodings and embeddings; null selects them with the
+# `selection` thresholds below (clustering scripts only)
+hourly: true
+# units can be set to null to trigger automatic selection 
+units: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 20, 21, 22,
+        23, 25, 26, 27, 28, 29, 30, 33, 34, 35, 36, 37, 38, 39, 40, 46, 47, 48, 49, 50, 
+        51, 52, 53, 54, 55, 57, 58, 59, 60, 61, 62, 63, 64, 66, 68, 69, 70, 71, 72, 73, 
+        74, 76, 77, 78, 79, 80, 81, 83, 84, 85, 86, 87, 88, 92, 94, 95] 
+
+# thresholds of shared.select.select_units, used only when `units` is null
+min_history_days: 365       # first to last reading
+max_offline_share: 0.3      # drop units whose share of offline hours is higher than this threshold
+max_overload_obs: 48        # drop units with more obs higher than 1 (load above connection capacity) threshold
+min_unique_obs: 2           # drop units with 1 constant value for utilization ratio
+time_features: ["hour" ,"quarter", "is_weekday","is_holiday"] # temporal features to be added to the model
+regr_features: ["tavg", "tmax_above_20"] # additional regressors e.g. demand / weather
+
+# the test is run on the last year for all units
+years: [2023, 2024, 2025] 
+# unit- and time-aware split of the remaining years into train and val
+val_split: 0.2
+
+# ---- plotting ----------------------------------------------------
+# plot_utils.GROUP_COLORS picks indices 0-8 from this list, so keep at least 9 colours
+colors: ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#4a3aa7", "#e34948", "#898781", "#00a3b4"]
+hue: "Voltage" # "Voltage" or "Type"
+peak_threshold: 0.5
+peak_window: 30D # period use to determine whether an obs is a peak ()
+rc_params:
+  font.size: 14
+  axes.titlesize: 16
+  axes.labelsize: 14
+  xtick.labelsize: 13
+  ytick.labelsize: 13
+  legend.fontsize: 12
+  legend.title_fontsize: 13
+  figure.titlesize: 18
+  savefig.dpi: 160
+  savefig.bbox: tight
+
+# ---- sequence windows ---------------------------------------------------------
+in_seq_len: 168   # context length in hours (one week)
+out_seq_len: 24   # forecast horizon in hours (one day)
+
+# ---- model --------------------------------------------------------------------
+seed: 42
+rnn_layers: 2
+hidden_size: 1024
+emb_size: 8             # embedding models only
+transform: "peak"       # none or "window_scaling" (scale encdec context by mean and std), "peak" (target is true if hour is peak)
+# ---- training -----------------------------------------------------------------
+optimizer: Adam         # class name in torch.optim
+pos_weight: 7           # correction factor for BCEWithLogitsLoss (~ sqrt(n_neg / n_pos))
+learning_rate: 0.001
+lr_step_size: 500      # StepLR: multiply the learning rate by gamma every lr_step_size batches. Previous value: 1000
+gamma: 0.7             # Learning rate decay (lower values == faster decay). Previous value: 0.9
+min_learning_rate: 0.00001  # the scheduler stops stepping below this
+batch_size: 64
+epochs: 5         
+val_steps: 50           # validate on one batch every val_steps training batches. Previous value: 100
+early_stop_steps: 5     # consecutive validation loss increases before stopping. Previous value: 10
