@@ -54,8 +54,11 @@ def fit_regression(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNam
     regression_design, fitted on the forecast hours of the train windows."""
 
     errors = {}
-    
+
     for step, df in zip(["train","test"], (df_train, df_test)):  
+        if getattr(cfg, "transform") == "peak": 
+            df = df.drop(columns="utilisation_rate")
+
         df = df.set_index(["timestamp", "item_id"])
         wide = df["target"].unstack("item_id")
         for h in (24, 168):

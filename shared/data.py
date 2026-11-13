@@ -30,7 +30,6 @@ def compute_peak_hours(s: pd.Series, cfg: SimpleNamespace) -> pd.Series:
     
     return is_peak.astype(float)
 
-
 def process_data(df, cfg: SimpleNamespace, regr_df:pd.DataFrame|None=None, dropna:bool=True) -> pd.DataFrame:
     """Long table (timestamp, item_id, target, regressors, time features) of the hourly utilisation.
     Parameters:
@@ -46,9 +45,13 @@ def process_data(df, cfg: SimpleNamespace, regr_df:pd.DataFrame|None=None, dropn
                                       'unit': 'item_id'}) 
 
     if getattr(cfg, "transform") == "peak": 
+        print("is the problem here?")
         df_processed = df_processed.rename(columns={"target": "utilisation_rate"})
-        df_processed["target"] = (df_processed.groupby("item_id")["utilisation_rate"]
-                                  .transform(lambda s: compute_peak_hours(s, cfg)))
+        s_util = (df_processed.set_index("timestamp")
+                  .groupby("item_id")["utilisation_rate"])
+        target = s_util.apply(lambda s: compute_peak_hours(s, cfg))
+        target = target.rename("target").reset_index()
+        df_processed = df_processed.merge(target, on=["timestamp", "item_id"])
 
     if regr_df is not None: 
         # scale regressors by their maximum value during training; booleans stay 0/1
