@@ -45,7 +45,6 @@ def process_data(df, cfg: SimpleNamespace, regr_df:pd.DataFrame|None=None, dropn
                                       'unit': 'item_id'}) 
 
     if getattr(cfg, "transform") == "peak": 
-        print("is the problem here?")
         df_processed = df_processed.rename(columns={"target": "utilisation_rate"})
         s_util = (df_processed.set_index("timestamp")
                   .groupby("item_id")["utilisation_rate"])
@@ -55,10 +54,12 @@ def process_data(df, cfg: SimpleNamespace, regr_df:pd.DataFrame|None=None, dropn
 
     if regr_df is not None: 
         # scale regressors by their maximum value during training; booleans stay 0/1
-        train_years = regr_df.index.year < cfg.years[-1]
-        scale = regr_df[train_years].abs().max().replace(0, 1)
-        regr_df = regr_df / scale
-        df_processed = df_processed.join(regr_df, on="timestamp")
+        regr_feat = regr_df[cfg.regr_features] 
+        train_years = regr_feat.index.year < cfg.years[-1]
+        scale = regr_feat[train_years].abs().max().replace(0, 1)
+        regr_feat = regr_feat / scale
+        print(regr_feat.columns)
+        df_processed = df_processed.join(regr_feat, on="timestamp")
 
     for feat in getattr(cfg, "time_features", []): 
         time_col = df_processed['timestamp'].dt
