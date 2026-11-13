@@ -68,7 +68,7 @@ seed: 42
 rnn_layers: 2
 hidden_size: 1024
 emb_size: 8             # embedding models only
-transform: "peak"       # none or "window_scaling" (scale encdec context by mean and std), "peak" (target is true if hour is peak)
+transform: "window_scaling"       # none or "window_scaling" (scale encdec context by mean and std), "peak" (target is true if hour is peak)
 # ---- training -----------------------------------------------------------------
 optimizer: Adam         # class name in torch.optim
 pos_weight: 7           # correction factor for BCEWithLogitsLoss (~ sqrt(n_neg / n_pos))
