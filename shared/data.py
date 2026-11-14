@@ -58,7 +58,7 @@ def process_data(df, cfg: SimpleNamespace, regr_df:pd.DataFrame|None=None, dropn
         train_years = regr_feat.index.year < cfg.years[-1]
         scale = regr_feat[train_years].abs().max().replace(0, 1)
         regr_feat = regr_feat / scale
-        print(regr_feat.columns)
+
         df_processed = df_processed.join(regr_feat, on="timestamp")
 
     for feat in getattr(cfg, "time_features", []): 

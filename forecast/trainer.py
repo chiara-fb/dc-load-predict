@@ -120,7 +120,9 @@ class Trainer:
             self.optimizer, step_size=cfg.lr_step_size, gamma=cfg.gamma
         )
         if getattr(cfg, "transform") == "peak":
-            pos_weight = torch.tensor([cfg.pos_weight], dtype=torch.float64)
+            pos_weight = torch.tensor([cfg.pos_weight], 
+                                      dtype = torch.float64,
+                                      device = self.device)
             self.criterion = nn.BCEWithLogitsLoss(pos_weight)
         else: 
             self.criterion = nn.L1Loss()
