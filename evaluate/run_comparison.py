@@ -24,7 +24,7 @@ from torch.utils.data import DataLoader
 import yaml
 from chronos import Chronos2Pipeline
 from shared.select import load_sample_data
-from shared.data import process_data, DictDataset, TensorDataset
+from shared.data import process_data, compute_peak_hours, DictDataset, TensorDataset
 from forecast.model.embed_encoder_decoder import EmbedEncoderDecoder
 from tqdm import tqdm
 
@@ -48,15 +48,17 @@ def fit_persistence(df_train: pd.DataFrame, df_test: pd.DataFrame) -> dict:
 
 
 
-
 def fit_regression(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamespace) -> dict:
     """Informed panel regression: OLS with unit fixed effects on the features of
-    regression_design, fitted on the forecast hours of the train windows."""
+    regression_design, fitted on the forecast hours of the train windows.
+    #CLAUDE: With transform "peak" the target is binary: a logit (binomial GLM) replaces OLS,
+    so the predictions are peak probabilities in [0, 1]."""
 
     errors = {}
+    peak = getattr(cfg, "transform") == "peak"  
 
-    for step, df in zip(["train","test"], (df_train, df_test)):  
-        if getattr(cfg, "transform") == "peak": 
+    for step, df in zip(["train","test"], (df_train, df_test)):
+        if peak:
             df = df.drop(columns="utilisation_rate")
 
         df = df.set_index(["timestamp", "item_id"])
@@ -70,14 +72,17 @@ def fit_regression(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNam
         unit_dummy = pd.get_dummies(unit).set_index(df.index)
         df = pd.concat([df, unit_dummy], axis=1)
         
-        X = df[df.columns.drop("target")]
+        X = df[df.columns.drop("target")].astype(float) 
         y_true = df["target"]
 
         if step == "train":
-            res = sm.OLS(y_true, X).fit(cov_type="cluster", 
+            
+            model =(sm.GLM(y_true, X, family=sm.families.Binomial()) if peak
+                     else sm.OLS(y_true, X))
+            res = model.fit(cov_type="cluster",
                             cov_kwds={"groups": pd.factorize(unit)[0]})
 
-        y_pred = X @ res.params
+        y_pred = res.predict(X)  
         errors[step] = y_pred - y_true
     
     return errors
@@ -108,7 +113,11 @@ def fit_encdec(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamespa
         
         with torch.no_grad():
             for x, _ in tqdm(DataLoader(dataset, batch_size=cfg.batch_size)):
-                y_pred.append(model(x).squeeze(-1).numpy())
+                out = model(x)
+                #Transforms logits into probabilities
+                if getattr(cfg, "transform") == "peak":
+                    out = torch.sigmoid(out)
+                y_pred.append(out.squeeze(-1).numpy())
         
         # retrieves the original indices in the dataset
         rows = np.concatenate([np.arange(c, p) for _, c, p in dataset.index_map])
@@ -131,6 +140,8 @@ def fit_chronos(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamesp
     pipeline = Chronos2Pipeline.from_pretrained("amazon/chronos-2", device_map="cpu")
     errors = {}
 
+    inp = pd.stack([df_train, df_test])
+
     for step, df in zip(["train","test"], (df_train, df_test)):
         dataset = DictDataset(df, cfg)
         contexts = [dataset[i][0] for i in range(len(dataset))]
@@ -148,27 +159,54 @@ def fit_chronos(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamesp
         rows = np.concatenate([np.arange(c, p) for _, c, p in dataset.index_map])
         y_true = dataset.df.iloc[rows].set_index(["timestamp", "item_id"])["target"]
         y_pred = pd.Series(np.concatenate(y_pred), index=y_true.index)
+
+        if getattr(cfg, "transform") == "peak":
+            y_pred = y_pred.clip(0, 1)
         errors[step] = y_pred - y_true
-    
+
     return errors
 
 
-def summarize(err_dict: dict[str, pd.Series], y_true: pd.Series) -> pd.DataFrame:
+def summarize(err_dict: dict[str, pd.Series], y_true: pd.Series,
+              peak: bool = False, threshold: float = 0.5) -> pd.DataFrame: 
     """MAE, RMSE and WAPE of one method per unit and pooled over all units ("all"), for
     each step and both steps pooled ("all").
+    #CLAUDE: With peak=True (binary target, prediction = peak probability) also Accuracy,
+    Precision and Recall of the hard classification "peak if probability >= threshold".
     Parameters:
         err_dict: {"train": err, "test": err} as returned by the fit_* functions
         y_true: target indexed by (timestamp, item_id), for the WAPE denominator
+        peak: #CLAUDE: add the classification metrics (cfg.transform == "peak")
+        threshold: #CLAUDE: probability from which an hour is classified as a peak
     Returns:
-        rows: units + "all"; columns: (step: train|test|all, metric: MAE|RMSE|WAPE)
+        A dataframe with: 
+            rows: units + "all"; 
+            columns: 
+                step: train,test,all; 
+                metric: MAE,RMSE,WAPE or Accuracy,Precision,Recall if peak;
     """
 
-    metrics = lambda df: pd.Series({
+    def metrics(df: pd.DataFrame) -> pd.Series:  
+        if peak:
+            pred = (df.err + df.y) >= threshold   # predicted peak hours
+            true = df.y == 1                      # actual peak hours
+            tp = (pred & true).sum()
+            # precision is undefined without predicted peaks, recall without actual peaks -> NaN
+            stats = pd.Series({
+                "Accuracy": (pred == true).mean(),
+                "Precision": tp / pred.sum() if pred.sum() > 0 else np.nan,
+                "Recall": tp / true.sum() if true.sum() > 0 else np.nan
+            })
+        
+        else:
+            stats = pd.Series({
             "MAE": df.err.abs().mean(),
             "RMSE": np.sqrt(((df.err) ** 2).mean()),
             "WAPE": df.err.abs().sum() / df.y.abs().sum()
             })
 
+        return stats
+    
     y_true = y_true.rename("y")
     # dropna: hours without a prediction (e.g. the first lags) must not enter the WAPE denominator
     err = {step: step_err.rename("err").to_frame().join(y_true).dropna()
@@ -241,7 +279,8 @@ def main() -> None:
             err_dict = func(df_train, df_test, **val)
             err = pd.concat(err_dict.values()).rename("error")
             err.to_csv(folder / f"errors_{name}.csv")
-            summary = summarize(err_dict, y_true)
+            peak = getattr(cfg, "transform") == "peak"
+            summary = summarize(err_dict, y_true, peak=peak)
             # long format (item_id, step, metric, value): one header row, readable by plain pd.read_csv
             (summary.melt(ignore_index=False, value_name="value")
                     .rename_axis("item_id")

@@ -8,7 +8,8 @@ from torch.utils.tensorboard import SummaryWriter
 from torch.utils.data import Dataset
 from types import SimpleNamespace
 import yaml
-from torchmetrics.regression import MeanAbsoluteError, R2Score
+from torchmetrics.regression import MeanSquaredError, R2Score
+from torchmetrics.classification import BinaryAccuracy
 from shared.train import prettify_config, generate_label_img, save_encdec_model
 from shared.data import TensorDataset, train_val_split, process_data
 from shared.select import load_sample_data
@@ -136,17 +137,24 @@ class Trainer:
     def iter_step(self, X, Y):
         Y_pred = self.model(X)
         loss = self.criterion(Y_pred, Y)
-        output = Y_pred.flatten(), Y.flatten()                  
-        mae = MeanAbsoluteError().to(self.device)
+  
+        if getattr(self.cfg, "transform") == "peak":
+            out = torch.sigmoid(Y_pred.flatten()), Y.flatten() 
+            metric = BinaryAccuracy() 
+        else:
+            out = Y_pred.flatten(), Y.flatten() 
+            metric = MeanSquaredError(squared=False)
+        
+        err = metric.to(self.device) 
         r2_score = R2Score().to(self.device)
         
-        return loss, mae(*output), r2_score(*output)
+        return loss, err(*out), r2_score(*out)
 
     
     def train_step(self, X, Y):
         self.model.train()
         self.optimizer.zero_grad()
-        loss, mae, r2 = self.iter_step(X, Y)
+        loss, err, r2 = self.iter_step(X, Y)
         loss.backward()
         self.optimizer.step()
         (
@@ -154,13 +162,13 @@ class Trainer:
             if self.scheduler.get_last_lr()[0] > self.cfg.min_learning_rate
             else None
         )
-        return loss, mae, r2
+        return loss, err, r2
 
     def eval_step(self, X, Y):
         self.model.eval()
         with torch.no_grad():
-            loss, mae, r2 = self.iter_step(X, Y)
-        return loss, mae, r2
+            loss, err, r2 = self.iter_step(X, Y)
+        return loss, err, r2
 
     def early_stopping(self, current_loss, prev_loss):
         self.early_stop_counter = (
@@ -171,7 +179,7 @@ class Trainer:
 
     def log_metrics(self, metrics_dict, step):
         if self.test:
-            return
+            return None
         for name, val in metrics_dict.items():
             self.writer.add_scalar(name, val, step)
 
@@ -184,7 +192,7 @@ class Trainer:
         early_stop, prev_loss, j = 0, torch.inf, 0
 
         for epoch in range(self.epochs):
-            avg_loss, avg_mae, avg_r2 = 0, 0, 0
+            avg_loss, avg_err, avg_r2 = 0, 0, 0
             iterdata = iter(self.train_dataloader)
             train_size = len(iterdata)
             pbar = tqdm(iterable=range(train_size))
@@ -195,19 +203,19 @@ class Trainer:
                     batch[:-1],
                     batch[-1],
                 )  # this is needed for compatibility with pbar
-                loss, mae, r2 = self.train_step(*X_batch, Y_batch)
+                loss, err, r2 = self.train_step(*X_batch, Y_batch)
                 avg_loss += loss.item()
-                avg_mae += mae.item()
+                avg_err += err.item()
                 avg_r2 += r2.item()
                 desc = f"Epoch:{epoch} - Avg loss:{(avg_loss/(i+1)):.5f}"
 
                 if self.val_split and i % self.val_steps == 0 and i != 0:
                     val_data = next(iter(self.val_dataloader))
                     X_val, Y_val = val_data[:-1], val_data[-1]
-                    eval_loss, eval_mae, eval_r2 = self.eval_step(*X_val, Y_val)
+                    eval_loss, eval_err, eval_r2 = self.eval_step(*X_val, Y_val)
                     self.log_metrics(
                         {"Val/loss": eval_loss,
-                         "Val/MAE": eval_mae,
+                         "Val/error": eval_err,
                          "Val/R2": eval_r2}, j)
                     early_stop, prev_loss = self.early_stopping(eval_loss, prev_loss)
                     j += 1
@@ -217,7 +225,7 @@ class Trainer:
                 pbar.set_description(desc)
                 self.log_metrics(        
                         {"Train/loss": loss,
-                         "Train/MAE": mae,
+                         "Train/error": err,
                          "Train/R2": r2}, i + train_size * epoch)
 
             #should only add embeddings if the model contains them
@@ -238,7 +246,7 @@ class Trainer:
                 )
 
             self.log_metrics({"Epoch/loss": avg_loss / train_size,
-                              "Epoch/MAE": avg_mae / train_size,
+                              "Epoch/error": avg_err / train_size,
                               "Epoch/R2": avg_r2 /train_size}, epoch)
 
             self.logout()
