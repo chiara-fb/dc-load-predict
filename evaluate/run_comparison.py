@@ -140,8 +140,6 @@ def fit_chronos(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamesp
     pipeline = Chronos2Pipeline.from_pretrained("amazon/chronos-2", device_map="cpu")
     errors = {}
 
-    inp = pd.stack([df_train, df_test])
-
     for step, df in zip(["train","test"], (df_train, df_test)):
         dataset = DictDataset(df, cfg)
         contexts = [dataset[i][0] for i in range(len(dataset))]
