@@ -230,7 +230,7 @@ def unit_label(unit: int, meta: pd.DataFrame) -> str:
 
 def create_app(hourly: pd.DataFrame, meta: pd.DataFrame, palette: dict, tmax: pd.Series | None = None,
                forecasts: dict[str, pd.DataFrame] | None = None,
-               peaks: pd.DataFrame | None = None) -> Dash:  
+               peaks: pd.DataFrame | None = None) -> Dash:
     background = None
     if tmax is not None:
         tmax = tmax[hourly.index[0].floor("D"):hourly.index[-1]]
@@ -337,16 +337,16 @@ def main() -> None:
         print(f"No weather file at {args.weather}, plotting without the tmax background.")
 
     # if a path to a folder with errors is provided, transforms them into predictions
-    if args.errors: 
+    if args.errors:
         err_folder = Path(args.errors)
         if err_folder.exists():
             print(f"Loading error files from {err_folder}.")
         forecasts = {}
-        
+
         # one forecast per method: errors_persistence.csv is shown as "persistence"
         for file in err_folder.rglob("errors_*"):
             name = file.stem.split("_")[1]
-            forecasts[name] = load_forecast(file, df)    
+            forecasts[name] = load_forecast(file, df)
     else:
         forecasts = None
 
@@ -359,8 +359,8 @@ def main() -> None:
 
         peaks = compute_peak_hours(df, cfg)
     
-    else: 
-        peaks = None 
+    else:
+        peaks = None
 
     create_app(df, meta, build_palette(meta, cfg), tmax, forecasts, peaks).run(port=args.port)
 

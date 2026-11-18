@@ -64,7 +64,7 @@ def to_image(hex_code: str, shape: str, size: int = 10) -> torch.tensor:
     mask = shape_mask.get(shape, lambda x, y: torch.zeros_like(x, dtype=torch.bool))  # Default to an empty mask if shape is not recognized
     shape_tensor = mask(x, y).float().unsqueeze(0).repeat(3, 1, 1)
     rgb_tensor = rgb_tensor.view(3, 1, 1).repeat(1, size, size)
-    rgb_tensor = rgb_tensor * (1 - shape_tensor) # makes the background black
+    rgb_tensor = rgb_tensor * shape_tensor + (1 - shape_tensor) # makes the background white  #CLAUDE: colour inside the shape, 1 (white) outside; was rgb_tensor * (1 - shape_tensor), which coloured the background and blacked out the shape
 
     return rgb_tensor
 
