@@ -53,27 +53,76 @@ def transform_demand(path: Path, cfg: SimpleNamespace) -> pd.DataFrame:
 
 
 
+def daily_to_hourly(daily: pd.DataFrame) -> pd.DataFrame:
+    """Spread daily values over the hours of each UK local day.
+    Parameters:
+        daily: one row per day, index of naive dates (local calendar days)
+    Returns:
+        hourly: the daily values forward-filled to every hour, index "timestamp" with
+            tz=Europe/London; every day has all its hours (23 or 25 on DST switch days),
+            including the last day, which resample("h").ffill() cut off after 00:00
+    """
+    daily = daily.copy()
+    daily.index = daily.index.tz_localize("Europe/London")
+    hours = pd.date_range(daily.index[0], daily.index[-1] + pd.DateOffset(days=1),
+                          freq="h", inclusive="left", name="timestamp")
+    return daily.reindex(hours, method="ffill")
+
+
+def add_temperature_indicators(weather: pd.DataFrame) -> pd.DataFrame:
+    """Add binary indicators tavg/tmin/tmax above 20, 25, 30 °C and below 0 °C."""
+    for temp in ["tavg", "tmin", "tmax"]:
+        for degree in [20, 25, 30]:
+            weather[f"{temp}_above_{degree}"] = (weather[temp] > degree).astype(int)
+
+        weather[f"{temp}_below_0"] = (weather[temp] < 0).astype(int)
+
+    return weather
+
 
 def transform_weather(path: Path) -> pd.DataFrame:
     """Read the daily weather CSV and drop the columns without enough readings
     (snow and wind direction are empty, precipitation is missing on most days).
     Returns:
         weather: tavg, tmin, tmax (°C), wspd, wpgt (km/h), pres (hPa), tsun (min)
-            index: UK local midnight of each day
+            index: every hour of each UK local day, tz=Europe/London
     """
     weather = pd.read_csv(path, parse_dates=["date"], index_col="date")
     weather = weather.drop(columns=["snow", "wdir", "prcp"]).dropna()
-    weather.index.name = "timestamp"
-    weather.index = weather.index.tz_localize("Europe/London")
-    weather = weather.resample("h").ffill()
+    weather = daily_to_hourly(weather)
+    return add_temperature_indicators(weather)
+
+
+def transform_weather_fcst(path: Path) -> pd.DataFrame:
+    """Read the daily Open-Meteo CSV and prepare it like transform_weather.
+    The file starts with a location block (latitude, ..., timezone), a blank line and
+    then the daily table, whose header holds the variable names with units, e.g.
+    "temperature_2m_mean (°C)". The days are taken as UK local days, as for Meteostat;
+    if the file was downloaded with timezone=GMT, its daily values are aggregated over
+    UTC days, which in summer are shifted by one hour against the local day.
+    Returns:
+        weather: tavg, tmin, tmax, tapp (apparent temperature) in °C, and the same
+            temperature indicators as transform_weather
+            index: every hour of each UK local day, tz=Europe/London
+    """
+    new_names = {
+    "temperature_2m_mean": "tavg",
+    "temperature_2m_min": "tmin",
+    "temperature_2m_max": "tmax",
+    "apparent_temperature_mean": "tapp",
+    }
     
-    for temp in ["tavg", "tmin", "tmax"]:
-        for degree in [20, 25, 30]:
-            weather[f"{temp}_above_{degree}"] = (weather[temp] > degree).astype(int)
-    
-        weather[f"{temp}_below_0"] = (weather[temp] < 0).astype(int)
-    
-    return weather
+    with open(path, encoding="utf-8") as f:
+        header_row = next(i for i, line in enumerate(f) if line.startswith("time,"))
+
+    weather = pd.read_csv(path, skiprows=header_row, encoding="utf-8")
+    weather.columns = [c.split(" (")[0] for c in weather.columns]  # drop the units
+    weather = weather.rename(columns=new_names)
+    weather["time"] = pd.to_datetime(weather["time"])
+    weather = weather.set_index("time")[list(new_names.values())].dropna()
+
+    weather = daily_to_hourly(weather)
+    return add_temperature_indicators(weather)
 
 
 
@@ -84,7 +133,8 @@ if __name__ == "__main__":
     args.add_argument("--config", type=str, default="input/config.yaml", help="Path to the configuration file")
     args.add_argument("--path", type=str, default="input/raw", help="Path to the raw data directory")
     args.add_argument("--processed_demand_file", type=str, default="input/demand.parquet", help="Output .parquet file for demand")
-    args.add_argument("--processed_weather_file", type=str, default="input/weather.parquet", help="Output .parquet file for weather")    
+    args.add_argument("--processed_weather_file", type=str, default="input/weather.parquet", help="Output .parquet file for weather")
+    args.add_argument("--processed_weather_fcst_file", type=str, default="input/weather_fcst.parquet", help="Output .parquet file for weather forecasts")
     args = args.parse_args()
 
     # Load the configuration
@@ -107,3 +157,9 @@ if __name__ == "__main__":
     if os.path.exists(args.processed_weather_file):
         print(f"Warning: {args.processed_weather_file} already exists and will be overwritten.")
     weather.to_parquet(args.processed_weather_file)
+
+    weather_fcst = transform_weather_fcst(base_path / "open-meteo.csv")
+
+    if os.path.exists(args.processed_weather_fcst_file):
+        print(f"Warning: {args.processed_weather_fcst_file} already exists and will be overwritten.")
+    weather_fcst.to_parquet(args.processed_weather_fcst_file)

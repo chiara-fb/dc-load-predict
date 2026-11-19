@@ -229,7 +229,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Compare day-ahead forecasting models.")
     parser.add_argument("--config", type=str, default="input/config.yaml")
     parser.add_argument("--data_path", type=str, default="input/raw/ukpn-data-centre-demand-profiles.parquet")
-    parser.add_argument("--regr_path", type=str, default="input/weather.parquet")
+    # here should use *historical forecasts* for the statistical analysis
+    parser.add_argument("--regr_path", type=str, default="input/weather_fcst.parquet")
     parser.add_argument("--only_steps", type=str, nargs="+", default=False)
     parser.add_argument("--encdec_version", type=str, default=None)
     parser.add_argument("--output", type=str, default="output/forecasts")

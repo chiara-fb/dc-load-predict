@@ -29,14 +29,15 @@ dc-load-predict/
 ├── input/
 │   ├── raw/                          # raw data (untracked)
 │   ├── config.yaml
-│   ├── transform_raw_data.py         # turn the raw demand and weather data into demand.parquet and weather.parquet
+│   ├── transform_raw_data.py         # turn the raw demand and weather data into .parquet
 │   ├── demand.parquet                # (untracked)
 │   └── weather.parquet               # (untracked)
 ├── output/                           # logs, plots, csv, model weights (untracked)
 ├── runs/                             # TensorBoard logs (untracked)
 ├── notebooks/
 │   ├── data_analysis.ipynb           # exploratory data analysis
-│   └── forecast_analysis.ipynb       # exploratory analysis of encdec forecasts and clusters
+│   ├── forecast_analysis.ipynb       # exploratory analysis of encdec forecasts and clusters
+│   └── peak_analysis.ipynb           # exploratory analysis of peaks and their forecasts 
 ├── pyproject.toml                    # makes shared/, forecast/ and evaluate/ installable packages
 ├── requirements.txt
 ├── TODO.md
@@ -65,4 +66,5 @@ python evaluate/interactive_explorer.py --errors output/forecasts/<run_folder>
 
 - [UKPN Data Centre Demand Profiles](https://ukpowernetworks.opendatasoft.com/explore/assets/ukpn-data-centre-demand-profiles/export/)
 - [NESO Historic Demand Data](https://www.neso.energy/data-portal/historic-demand-data)
-- [Meteostat London Weather Centre](https://meteostat.net/en/station/03779?t=2023-01-01/2025-12-31)
+- Deprecated: [Meteostat London Weather Centre](https://meteostat.net) at weather station 03779.
+- [Open Meteo Historical forecasts](https://open-meteo.com) at latitude=51.5167, longitude=-0.1167

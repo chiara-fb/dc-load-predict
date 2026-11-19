@@ -55,15 +55,23 @@ def compute_trend(df: pd.DataFrame, meta: pd.DataFrame, palette: dict, hue:str, 
 def compute_seasonal_coefficients(df: pd.DataFrame, weather: pd.DataFrame | None,
                                   meta: pd.DataFrame, palette: dict, hue:str
                                   ) -> tuple[plt.Figure, pd.DataFrame]:
-    """06 - per-unit OLS of demeaned hourly utilisation on
+    """02 - per-unit OLS of hourly utilisation (with intercept) on
 
-        trend (years) + sin/cos of hour of day + is_weekend + sin/cos of time of year + tavg_above_20
+        trend (years) + sin/cos of hour of day + is_weekend + sin/cos of quarter of year
+        [+ tavg_above_20 if weather is given]
 
-    Each sin/cos pair a*sin + b*cos is one wave A*cos(theta - phi), summarised as its swing
-    (peak to trough, 2A) and the time of its peak (phi); trend, weekend and hot-day effects are
-    reported as they are. All effects are in utilisation (y is demeaned, not rescaled).
+    Each sin/cos pair a*sin + b*cos is one wave A*cos(theta - phi), summarised by its
+    amplitude A = hypot(a, b) (half the peak-to-trough swing); the phase is not reported.
+    Trend (per year), weekend and hot-day effects are the raw OLS coefficients.
+
+    Except for "mean" (the unit's average utilisation factor), every effect is divided by
+    that mean, i.e. expressed relative to the unit's own average utilisation.
+
     Parameters:
-        hot: hourly 0/1 indicator of daily max temperature above 20 degC, indexed like df
+        weather: hourly frame with a 0/1 column "tavg_above_20" (daily average temperature
+            above 20 degC), indexed like df; None skips the hot-day regressor
+    Returns:
+        heatmap figure (rows sorted by mean, colours clipped to [-1, 1]) and the per-unit summary
     """
     index = df.index
 
@@ -122,7 +130,6 @@ def compute_seasonal_coefficients(df: pd.DataFrame, weather: pd.DataFrame | None
     # fig.legend(handles=handles, loc="lower left", ncol=len(handles), frameon=False, bbox_to_anchor=(0.125, 0.01))
     fig.legend(handles=handles, loc="lower left", ncol=len(handles), frameon=False, bbox_to_anchor=(0.01, 0.01))
     return fig, summary
-
 
 
 def calendar(df: pd.DataFrame, weather: pd.DataFrame | None) -> plt.Figure:
@@ -185,6 +192,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--config", type=str, default="input/config.yaml")
     parser.add_argument("--data", type=str, default="input/raw/ukpn-data-centre-demand-profiles.parquet")
+    # here should use *real values* for the statistical analysis
     parser.add_argument("--weather", type=str, default="input/weather.parquet")
     parser.add_argument("--output", type=str, default="output/seasonal")
     parser.add_argument("--rolling_days", type=int, default=90)

@@ -267,7 +267,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Path to files for training.")
     parser.add_argument("--config", type=str, default="input/config.yaml")
     parser.add_argument("--data_path", type=str, default="input/raw/ukpn-data-centre-demand-profiles.parquet")
-    parser.add_argument("--regr_path", type=str, default="input/weather.parquet")
+    # here should use *historical forecasts* for the statistical analysis
+    parser.add_argument("--regr_path", type=str, default="input/weather_fcst.parquet")
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--test", action="store_true", help="If set, does not log to TensorBoard.")
     args = parser.parse_args()

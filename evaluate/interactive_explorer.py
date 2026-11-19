@@ -319,6 +319,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])    
     parser.add_argument("--config", type=str, default="input/config.yaml")
     parser.add_argument("--data", type=str, default="input/raw/ukpn-data-centre-demand-profiles.parquet")
+    # here should use *real values* for the statistical analysis
     parser.add_argument("--weather", type=str, default="input/weather.parquet")
     parser.add_argument("--errors", type=str, default=None, help="folder with errors from evaluate/run_comparison.py")
     parser.add_argument("--port", type=int, default=8050)
