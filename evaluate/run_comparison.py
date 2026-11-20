@@ -288,7 +288,7 @@ def main() -> None:
                     .rename_axis("item_id")
                     .reset_index()
                     .to_csv(folder / f"summary_{name}.csv", index=False))
-            print(f"{name} summary saved.") if args.verbose else None
+            print(f"{name} summary saved to {folder.name}.") if args.verbose else None
         except Exception as e:
             print(f"{name} fails: {e}") if args.verbose else None
 

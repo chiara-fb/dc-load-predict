@@ -1,8 +1,6 @@
 import torch
 import torch.nn as nn
-# CLAUDE start
 from forecast.model.encoder_decoder import Decoder, scale_window, unscale_output
-# CLAUDE end
 from shared.data import CYCLICAL_FEATURES
 
 # EmbedEncoder
