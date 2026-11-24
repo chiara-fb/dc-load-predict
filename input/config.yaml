@@ -51,11 +51,11 @@ rc_params:
   font.size: 14
   axes.titlesize: 16
   axes.labelsize: 14
-  xtick.labelsize: 13
-  ytick.labelsize: 13
-  legend.fontsize: 12
-  legend.title_fontsize: 13
-  figure.titlesize: 18
+  xtick.labelsize: 14
+  ytick.labelsize: 14
+  legend.fontsize: 14
+  legend.title_fontsize: 14
+  figure.titlesize: 24
   savefig.dpi: 160
   savefig.bbox: tight
 

@@ -39,8 +39,10 @@ def partial_autocorr(s: pd.Series, max_lag: int) -> np.ndarray:
     return levinson_durbin(acf(x, nlags=max_lag, fft=True), nlags=max_lag, isacov=True).pacf
 
 
-def distribution(df: pd.DataFrame, meta: pd.DataFrame, palette: dict, hue:str) -> tuple[plt.Figure, pd.DataFrame]:
-    """How much each data centre is used, ranked, plus histograms by hue (Type or Voltage)."""
+def distribution(df: pd.DataFrame, meta: pd.DataFrame, palette: dict, hue:str,
+                 figsize: tuple[float, float] = (16, 12)) -> tuple[plt.Figure, pd.DataFrame]:
+    """How much each data centre is used, ranked, plus histograms by hue (Type or Voltage).
+    #CLAUDE: figsize is a parameter (default unchanged) so evaluate/paper_figures.py can set the paper size."""
     
     markers = {"Co-located": "s", "Enterprise": "d", 
                "Extra-High": "s", "High": "d", "Low": "o"} 
@@ -69,7 +71,7 @@ def distribution(df: pd.DataFrame, meta: pd.DataFrame, palette: dict, hue:str) -
     mask_series = meta.loc[order, mask_cat]
     colors = meta.loc[order, hue].map(palette[hue])
     # fig, (ax0, ax1) = plt.subplots(1, 2, figsize=(16, 6.5))
-    fig, ax = plt.subplots(1, figsize=(16, 12))
+    fig, ax = plt.subplots(1, figsize=figsize)  #CLAUDE: was figsize=(16, 12)
     ax.fill_between(x, q.loc[order, 0.25], q.loc[order, 0.75], color="#666666", alpha=0.4, label="IQR (25-75%)")
 
     cat_legend = [Patch(color="none", label=mask_cat)]
@@ -82,17 +84,17 @@ def distribution(df: pd.DataFrame, meta: pd.DataFrame, palette: dict, hue:str) -
         cat_legend.append(Line2D([], [], color="black", marker=markers[cat], linestyle="none", label=cat))
 
     max_val = q.loc[order[-1], 0.5]
-    ax.axhline(max_val, color="black", linewidth=0.6, linestyle=":")
+    ax.axhline(max_val, color="black", linewidth=2, linestyle=":")
     ax.annotate(f"Highest median utilisation: {max_val:.2f}", xy=(len(order)-1, max_val), xytext=(len(order)-1, max_val+0.05),
                 fontsize="small", ha="right")
 
     ax.set_xticks([])
-    ax.set_ylabel("Utilisation factor")
-    ax.set_title("DC ranked by median utilization factor")
+    ax.set(ylabel="Utilisation rate", xlabel="Unit")
+    fig.suptitle(f"Data centres ranked by median utilisation rate (2023-2025)")
     ax.set_ylim(0,1)
     iqr = ax.get_legend_handles_labels()[0]
     handles = group_legend(palette, hue) + cat_legend + iqr
-    ax.legend(handles=handles, fontsize="small", ncol=2, loc="lower left", bbox_to_anchor=(0.01, 0.99), frameon=False)
+    ax.legend(handles=handles, fontsize="small", ncol=4, loc="lower left", bbox_to_anchor=(0.01, 0.99), frameon=False)
     # ax.legend(handles=handles, fontsize="small", ncol=2, loc="upper left")
 
     # bins = np.linspace(0, 1, 97)

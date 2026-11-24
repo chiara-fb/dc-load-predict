@@ -132,9 +132,11 @@ def compute_seasonal_coefficients(df: pd.DataFrame, weather: pd.DataFrame | None
     return fig, summary
 
 
-def calendar(df: pd.DataFrame, weather: pd.DataFrame | None) -> plt.Figure:
+def calendar(df: pd.DataFrame, weather: pd.DataFrame | None,
+             figsize: tuple[float, float] | None = None) -> plt.Figure:
     """10 - fleet-wide utilisation per day relative to each unit's own average in that year.
-    Days with average temperature above 20 degC are framed in yellow."""
+    Days with average temperature above 20 degC are framed in yellow.
+    #CLAUDE: figsize is a parameter (None keeps 16 x 3 per year) so evaluate/paper_figures.py can set the paper size."""
     # daily = df.resample("D").mean()
     # median = (daily / daily.mean()).median(axis=1)
     daily = df.resample("D").mean()
@@ -149,7 +151,7 @@ def calendar(df: pd.DataFrame, weather: pd.DataFrame | None) -> plt.Figure:
     print("Deviation:", deviation)
     years = df.index.year.unique()
     # fig, axes = plt.subplots(len(years), 1, figsize=(16, 2.8 * len(years)), squeeze=False)
-    fig, axes = plt.subplots(len(years), 1, figsize=(16, 3 * len(years)), squeeze=False)
+    fig, axes = plt.subplots(len(years), 1, figsize=figsize or (16, 3 * len(years)), squeeze=False)  #CLAUDE: figsize parameter
     for ax, year in zip(axes[:, 0], years):
         days = median[median.index.year == year]
         jan1 = pd.Timestamp(year=year, month=1, day=1)
@@ -183,7 +185,7 @@ def calendar(df: pd.DataFrame, weather: pd.DataFrame | None) -> plt.Figure:
         fig.legend(handles=[hot_handle], loc="center left", bbox_to_anchor=(0.125, 0.07), frameon=False)
 
     # fig.suptitle("Fleet-wide utilisation by day (red = busier than usual, blue = quieter)", y=0.97)
-    fig.suptitle("Sample median utilisation rate")
+    fig.suptitle(f"Sample median utilisation rate ({years[0]}-{years[-1]})")
     return fig
 
 

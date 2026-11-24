@@ -25,7 +25,7 @@ def compute_peak_hours(s: pd.Series, cfg: SimpleNamespace) -> pd.Series:
     """
     s_eps = s + 0.001 # + epsilon for robustness in long periods of 0 mean
     # found +1e-4 to be too mild, +1e-2 too aggressive
-    rolling_mean = s_eps.rolling(cfg.peak_window).mean()
+    rolling_mean = s_eps.rolling(cfg.peak_window, closed="left").mean()
     is_peak = s_eps > (1 + cfg.peak_threshold) * rolling_mean
     
     return is_peak.astype(float)

@@ -196,7 +196,7 @@ def main() -> None:
     DEFAULTS = {
         "rnn_layers": [2],
         "hidden_size": [256, 512, 1024],
-        "emb_size": [16, 32, 64, 128],
+        "emb_size": [4, 8, 16, 32],
     }
 
     # if args.verbose --> logger should print information, otherwise only warnings
