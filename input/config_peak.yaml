@@ -67,7 +67,7 @@ out_seq_len: 24   # forecast horizon in hours (one day)
 seed: 42
 rnn_layers: 2
 hidden_size: 1024
-emb_size: 8             # embedding models only
+emb_size: 32            # embedding models only
 transform: "peak"       # none or "window_scaling" (scale encdec context by mean and std), "peak" (target is true if hour is peak)
 # ---- training -----------------------------------------------------------------
 optimizer: Adam         # class name in torch.optim

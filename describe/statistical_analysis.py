@@ -41,8 +41,8 @@ def partial_autocorr(s: pd.Series, max_lag: int) -> np.ndarray:
 
 def distribution(df: pd.DataFrame, meta: pd.DataFrame, palette: dict, hue:str,
                  figsize: tuple[float, float] = (16, 12)) -> tuple[plt.Figure, pd.DataFrame]:
-    """How much each data centre is used, ranked, plus histograms by hue (Type or Voltage).
-    #CLAUDE: figsize is a parameter (default unchanged) so evaluate/paper_figures.py can set the paper size."""
+    """How much each data centre is used, ranked, plus histograms by hue (Type or Voltage)."""
+
     
     markers = {"Co-located": "s", "Enterprise": "d", 
                "Extra-High": "s", "High": "d", "Low": "o"} 
@@ -71,7 +71,7 @@ def distribution(df: pd.DataFrame, meta: pd.DataFrame, palette: dict, hue:str,
     mask_series = meta.loc[order, mask_cat]
     colors = meta.loc[order, hue].map(palette[hue])
     # fig, (ax0, ax1) = plt.subplots(1, 2, figsize=(16, 6.5))
-    fig, ax = plt.subplots(1, figsize=figsize)  #CLAUDE: was figsize=(16, 12)
+    fig, ax = plt.subplots(1, figsize=figsize)
     ax.fill_between(x, q.loc[order, 0.25], q.loc[order, 0.75], color="#666666", alpha=0.4, label="IQR (25-75%)")
 
     cat_legend = [Patch(color="none", label=mask_cat)]
@@ -94,19 +94,9 @@ def distribution(df: pd.DataFrame, meta: pd.DataFrame, palette: dict, hue:str,
     ax.set_ylim(0,1)
     iqr = ax.get_legend_handles_labels()[0]
     handles = group_legend(palette, hue) + cat_legend + iqr
-    ax.legend(handles=handles, fontsize="small", ncol=4, loc="lower left", bbox_to_anchor=(0.01, 0.99), frameon=False)
+    ax.legend(handles=handles, fontsize="small", ncol=2, loc="lower left", bbox_to_anchor=(0.01, 0.99), frameon=False)
     # ax.legend(handles=handles, fontsize="small", ncol=2, loc="upper left")
 
-    # bins = np.linspace(0, 1, 97)
-    # for name, color in palette[hue].items():  
-    #     values = df[meta.index[meta[hue] == name]].to_numpy().ravel()
-    #     counts, _ = np.histogram(values[~np.isnan(values)], bins=bins)
-    #     share = counts / counts.sum()
-    #     ax1.stairs(share, bins, color=color, linewidth=1.6)
-    # ax1.set_ylabel("Distribution")
-    # ax1.yaxis.set_major_formatter("{x:.1%}")
-    # ax1.set_title(f"Hourly utilisation factor by DC {hue.lower()}")
-    # ax1.legend(handles=group_legend(palette, hue))
     fig.tight_layout()
 
     return fig, stats
@@ -200,7 +190,8 @@ def partial_autocorrelation(df: pd.DataFrame, meta: pd.DataFrame, palette: dict,
     ax.set_title("Partial autocorrelation of utilisation factor")
     ax.legend(handles=group_legend(palette, hue))
 
-    return fig, stats
+    return fig, stats            
+    
 
 
 def parse_args() -> argparse.Namespace:
@@ -235,6 +226,7 @@ def main() -> None:
     fig03.savefig(save_path / "03_partial_autocorrelation.svg")  
     fig04, s04 = distribution(df, meta, palette, hue)
     fig04.savefig(save_path / "04_distribution.svg")  
+
 
     # one row per unit, the columns of every step side by side
     summary = s01.rename("mean").to_frame().join([s02, s03, s04, meta])

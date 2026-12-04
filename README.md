@@ -53,18 +53,11 @@ pip install -e .
 
 The editable install (`-e`) makes `shared`, `forecast` and `evaluate` importable from every script, so they can be run from the repo root, e.g. `python describe/grid_impact.py`.
 
-## Usage
-
-```
-python evaluate/run_comparison.py --verbose
-python evaluate/interactive_explorer.py --errors output/forecasts/<run_folder>
-```
-
-`run_comparison.py` writes `errors_<model>.csv` and `summary_<model>.csv` (long format: `item_id, step, metric, value`) to a run folder under `output/forecasts/`.
 
 ## Raw data sources
 
 - [UKPN Data Centre Demand Profiles](https://ukpowernetworks.opendatasoft.com/explore/assets/ukpn-data-centre-demand-profiles/export/)
 - [NESO Historic Demand Data](https://www.neso.energy/data-portal/historic-demand-data)
-- Deprecated: [Meteostat London Weather Centre](https://meteostat.net) at weather station 03779.
+- [European Data Centre Tracker](https://map.ornaq.ai/)
+- [Meteostat London Weather Centre](https://meteostat.net) at weather station 03779.
 - [Open Meteo Historical forecasts](https://open-meteo.com) at latitude=51.5167, longitude=-0.1167

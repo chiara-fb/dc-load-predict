@@ -117,7 +117,7 @@ def fit_encdec(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamespa
                 #Transforms logits into probabilities
                 if getattr(cfg, "transform") == "peak":
                     # transform out in a prob, comparable with other models
-                    # out = torch.sigmoid(out - np.log(cfg.pos_weight))
+                    # out = torch.sigmoid(out - np.log(cfg.pos_weight)) # removed as this increases model errors
                     out = torch.sigmoid(out)
                 
                 y_pred.append(out.squeeze(-1).numpy())

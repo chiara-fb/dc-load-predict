@@ -1,10 +1,16 @@
 import pandas as pd
+import numpy as np
 from pathlib import Path
 import os
 import yaml
 import argparse
 from types import SimpleNamespace
 import locale
+import json
+from pyproj import Transformer
+from shapely.geometry import Point, shape
+from shapely.ops import unary_union
+
 locale.setlocale(locale.LC_TIME, "C") # make sure the month names are in English for parsing
 
 def fmt_date(d: str, h: str, tz='Europe/London'):
@@ -125,6 +131,41 @@ def transform_weather_fcst(path: Path) -> pd.DataFrame:
     return add_temperature_indicators(weather)
 
 
+def get_ukpn_areas(geojson: Path) -> list[tuple[str, str, shape]]:
+    """Read the UKPN licence areas from a GeoJSON file.
+    Returns:
+        areas: list of (DNO, licence area, geometry) tuples
+    """
+    features = json.loads(geojson.read_text())["features"]
+    areas = [(f["properties"]["DNO"], f["properties"]["Area"], shape(f["geometry"])) for f in features]
+        
+    return areas
+
+def add_licence_areas(sites: pd.DataFrame, areas) -> pd.DataFrame:
+    """DNO, licence area, UKPN flag and distance to the UKPN border (km) per site."""
+
+    ukpn_border = unary_union([g for dno, _, g in areas if dno == "UKPN"]).boundary
+    to_bng = Transformer.from_crs("EPSG:4326", "EPSG:27700", always_xy=True)
+
+    rows = []
+    for lon, lat in zip(sites["Longitude"], sites["Latitude"]):
+        if pd.isna(lon) or pd.isna(lat):
+            rows.append({"dno": None, "dno_area": None, "dno_match": "no coordinates", "km_to_ukpn_border": np.nan})
+            continue
+        p = Point(*to_bng.transform(lon, lat))
+        dist = [g.distance(p) / 1000 for _, _, g in areas]   # 0 inside the polygon
+        i = int(np.argmin(dist))
+        match = "inside" if dist[i] == 0 else ("nearest" if dist[i] <= 5.0 else "outside")
+        dno, area = (areas[i][0], areas[i][1]) if match != "outside" else (None, None)
+        rows.append({"dno": dno, "dno_area": area, "dno_match": match,
+                     "km_to_ukpn_border": round(ukpn_border.distance(p) / 1000, 2)})
+    out = pd.DataFrame(rows, index=sites.index)
+    sites = sites[out["dno"].eq("UKPN").where(out["dno"].notna())]   # NaN where unknown
+    
+    return sites
+
+
+
 
 
 if __name__ == "__main__":
@@ -135,6 +176,9 @@ if __name__ == "__main__":
     args.add_argument("--processed_demand_file", type=str, default="input/demand.parquet", help="Output .parquet file for demand")
     args.add_argument("--processed_weather_file", type=str, default="input/weather.parquet", help="Output .parquet file for weather")
     args.add_argument("--processed_weather_fcst_file", type=str, default="input/weather_fcst.parquet", help="Output .parquet file for weather forecasts")
+    args.add_argument("--processed_sites_file", default="input/sites.parquet", help="Output .parquet file for sites with licence areas")
+
+        
     args = args.parse_args()
 
     # Load the configuration
@@ -163,3 +207,13 @@ if __name__ == "__main__":
     if os.path.exists(args.processed_weather_fcst_file):
         print(f"Warning: {args.processed_weather_fcst_file} already exists and will be overwritten.")
     weather_fcst.to_parquet(args.processed_weather_fcst_file)
+
+    # Transform the sites data and add licence areas
+    sites_file = base_path / "ornaq-data-centres-gb.xlsx"
+    areas_json = base_path / "geo" / "gb-dno-licence-areas-20240503.geojson"
+    areas = get_ukpn_areas(areas_json)
+    sites = add_licence_areas(pd.read_excel(sites_file), areas)
+        
+    if os.path.exists(args.processed_sites_file):
+        print(f"Warning: {args.processed_sites_file} already exists and will be overwritten.")
+    sites.to_parquet(args.processed_sites_file)

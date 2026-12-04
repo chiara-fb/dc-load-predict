@@ -151,7 +151,7 @@ def calendar(df: pd.DataFrame, weather: pd.DataFrame | None,
     print("Deviation:", deviation)
     years = df.index.year.unique()
     # fig, axes = plt.subplots(len(years), 1, figsize=(16, 2.8 * len(years)), squeeze=False)
-    fig, axes = plt.subplots(len(years), 1, figsize=figsize or (16, 3 * len(years)), squeeze=False)  #CLAUDE: figsize parameter
+    fig, axes = plt.subplots(len(years), 1, figsize=figsize or (16, 3.1 * len(years)), squeeze=False)  
     for ax, year in zip(axes[:, 0], years):
         days = median[median.index.year == year]
         jan1 = pd.Timestamp(year=year, month=1, day=1)
