@@ -7,7 +7,7 @@ Analyzing hourly consumption of data centres in the UK.
 ```
 dc-load-predict/
 ├── shared/
-│   ├── select.py                     # data loading and unit selection (run it to print the selected units)
+│   ├── select.py                     # data loading and unit selection
 │   ├── plot.py                       # group palette, legends and heatmap side bars
 │   ├── data.py                       # feature table, train/val split, subsequence index maps, Dataset classes
 │   └── train.py                      # config formatting, MAE loss plots, colour helpers
@@ -20,27 +20,22 @@ dc-load-predict/
 │   │   ├── encoder_decoder.py        # base GRU encoder/decoder
 │   │   ├── embed_encoder_decoder.py  # adds unit embeddings after the encoder
 │   │   └── encoder_embed_decoder.py  # adds unit embeddings after the decoder
-│   ├── time_series_clustering.py     # cluster units on 1y of hourly data (DTW k-medoids, dilated-RNN autoencoder), best no. of clusters by silhouette score
 │   ├── trainer.py                    # training loop, logging, early stopping
 │   └── optimize_hyperparameters.py   # optuna hyperparameter search entry point
 ├── evaluate/
-│   ├── run_comparison.py             # compare day-ahead forecasts of persistence, panel regression, encoder-decoder and Chronos-2
+│   ├── run_comparison.py             # compare day-ahead forecasts (utilisation or peaks) of persistence, panel regression, encoder-decoder and Chronos-2
+│   ├── evaluate_headroom.py          # plausible load and headroom (MW) per voltage level from Ornaq site capacities, site statistics and map
 │   └── interactive_explorer.py       # Dash app to browse the utilisation of each unit and group, optionally with forecasts (--errors)
 ├── input/
-│   ├── raw/                          # raw data (untracked)
-│   ├── config.yaml
-│   ├── transform_raw_data.py         # turn the raw demand and weather data into .parquet
-│   ├── demand.parquet                # (untracked)
-│   └── weather.parquet               # (untracked)
-├── output/                           # logs, plots, csv, model weights (untracked)
-├── runs/                             # TensorBoard logs (untracked)
+│   ├── config.yaml                   # utilisation forecasting
+│   ├── config_peak.yaml              # peak forecasting
+│   └── transform_raw_data.py         # turn the raw demand, weather, weather forecast and site data into .parquet
 ├── notebooks/
 │   ├── data_analysis.ipynb           # exploratory data analysis
 │   ├── forecast_analysis.ipynb       # exploratory analysis of encdec forecasts and clusters
 │   └── peak_analysis.ipynb           # exploratory analysis of peaks and their forecasts 
 ├── pyproject.toml                    # makes shared/, forecast/ and evaluate/ installable packages
 ├── requirements.txt
-├── TODO.md
 └── README.md
 ```
 

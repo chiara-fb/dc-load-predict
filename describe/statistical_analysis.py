@@ -23,6 +23,7 @@ import yaml
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 from matplotlib.gridspec import GridSpec
+from matplotlib.ticker import PercentFormatter
 from scipy.cluster.hierarchy import linkage
 from scipy.spatial.distance import squareform
 from statsmodels.tsa.stattools import acf, levinson_durbin
@@ -65,37 +66,44 @@ def distribution(df: pd.DataFrame, meta: pd.DataFrame, palette: dict, hue:str,
         "over_one_share": (df > 1).sum() / n_obs,
     })
     
-    order = q[0.5].sort_values().index
+    # order = q[0.5].sort_values().index
+    order = q[1].sort_values().index # change to sort by peak utilisation instead of median utilisation
     x = np.arange(len(order))
     
     mask_series = meta.loc[order, mask_cat]
     colors = meta.loc[order, hue].map(palette[hue])
-    # fig, (ax0, ax1) = plt.subplots(1, 2, figsize=(16, 6.5))
     fig, ax = plt.subplots(1, figsize=figsize)
-    ax.fill_between(x, q.loc[order, 0.25], q.loc[order, 0.75], color="#666666", alpha=0.4, label="IQR (25-75%)")
+    # ax.fill_between(x, q.loc[order, 0.25], q.loc[order, 0.75], color="#666666", alpha=0.4, label="IQR (25-75%)")
+    ax.vlines(x, mean.loc[order], q.loc[order, 1], color="#666666", alpha=0.4, label="Peak-to-average") # changed to represent peak-to-average range 
 
     cat_legend = [Patch(color="none", label=mask_cat)]
     
     for cat in mask_series.unique():
         mask = mask_series == cat
-        ax.scatter(x[mask], q.loc[order, 0.5][mask], 
+        ax.scatter(x[mask], q.loc[order, 1][mask], 
+                    # x[mask], q.loc[order, 0.5][mask], 
                     c=colors[mask], marker=markers[cat], 
-                    s=50, zorder=3, edgecolor="white", linewidth=0.4)
+                    s=100, zorder=3, edgecolor="white", linewidth=0.4)
+        # ax.scatter(x[mask], mean.loc[order][mask], 
+        #            c="#666666", marker=markers[cat], 
+        #            s=100, zorder=3, edgecolor="white", linewidth=0.4)
         cat_legend.append(Line2D([], [], color="black", marker=markers[cat], linestyle="none", label=cat))
 
-    max_val = q.loc[order[-1], 0.5]
-    ax.axhline(max_val, color="black", linewidth=2, linestyle=":")
-    ax.annotate(f"Highest median utilisation: {max_val:.2f}", xy=(len(order)-1, max_val), xytext=(len(order)-1, max_val+0.05),
-                fontsize="small", ha="right")
+    # max_val = q.loc[order[-1], 1]
+    avg_val = q[1].mean()  # Calculate the average of the peak values
+    ax.axhline(avg_val, color="black", linewidth=2, linestyle=":")
+    ax.annotate(f"Average peak usage: {avg_val:.0%}",
+                xy=(0.01, avg_val), xycoords=("axes fraction", "data"),
+                xytext=(0, 4), textcoords="offset points",      # 4 pt above the line
+                fontsize="small", ha="left", va="bottom")
 
-    ax.set_xticks([])
-    ax.set(ylabel="Utilisation rate", xlabel="Unit")
-    fig.suptitle(f"Data centres ranked by median utilisation rate (2023-2025)")
-    ax.set_ylim(0,1)
-    iqr = ax.get_legend_handles_labels()[0]
-    handles = group_legend(palette, hue) + cat_legend + iqr
+    ax.set(ylabel="Share of connection capacity", ylim=(0, 1.05), yticks=np.arange(0, 1.1, 0.2),
+           xlabel="Data centres (sorted by peak usage)", xticks=[])
+    ax.yaxis.set_major_formatter(PercentFormatter(xmax=1, decimals=0))   # 0.2 -> "20%"
+    fig.suptitle(f"Data centres ranked by peak usage (2023-25)")
+    rang = ax.get_legend_handles_labels()[0]
+    handles = group_legend(palette, hue) + cat_legend + rang
     ax.legend(handles=handles, fontsize="small", ncol=2, loc="lower left", bbox_to_anchor=(0.01, 0.99), frameon=False)
-    # ax.legend(handles=handles, fontsize="small", ncol=2, loc="upper left")
 
     fig.tight_layout()
 

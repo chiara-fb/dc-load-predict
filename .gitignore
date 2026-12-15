@@ -1,5 +1,6 @@
 
 output/
+paper/
 runs/
 .claude/
 # venv

@@ -122,7 +122,7 @@ def load_forecast(path: Path, hourly: pd.DataFrame) -> pd.DataFrame:
 
 def build_figure(series: dict[str, pd.Series], colors: dict[str, str], title: str, background: dict | None = None,
                  forecast: tuple[str, pd.Series, pd.Series] | None = None,
-                 peak: pd.Series | None = None) -> go.Figure:  #CLAUDE: + marked
+                 peak: pd.Series | None = None) -> go.Figure:  
     """Three stacked panels (hourly, daily, monthly) of every series, sharing the x axis,
     on the temperature background from tmax_background when `background` is given.
     `forecast` (name, forecast, true values) is drawn on top as a thick dashed black line.
@@ -200,7 +200,6 @@ def build_figure(series: dict[str, pd.Series], colors: dict[str, str], title: st
         title={"text": title, "x": 0, "xanchor": "left", "font": {"size": 16, "color": INK}},
         height=1000, template="plotly_white", paper_bgcolor=SURFACE, plot_bgcolor=SURFACE,
         font={"family": "system-ui, -apple-system, Segoe UI, sans-serif", "color": INK},
-        #CLAUDE: the legend is also needed to name (and toggle) the peak dots
         hovermode="x unified", showlegend=len(series) > 1 or forecast is not None or peak is not None,
         legend={"orientation": "h", "yanchor": "bottom", "y": 1.03, "xanchor": "right", "x": 1},
         margin={"l": 70, "r": 20, "t": 90, "b": 40},

@@ -51,8 +51,9 @@ def fit_persistence(df_train: pd.DataFrame, df_test: pd.DataFrame) -> dict:
 def fit_regression(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamespace) -> dict:
     """Informed panel regression: OLS with unit fixed effects on the features of
     regression_design, fitted on the forecast hours of the train windows.
-    #CLAUDE: With transform "peak" the target is binary: a logit (binomial GLM) replaces OLS,
-    so the predictions are peak probabilities in [0, 1]."""
+    
+    If cfg.transform == "peak" the target is binary and logit (binomial GLM) is used.
+    """
 
     errors = {}
     peak = getattr(cfg, "transform") == "peak"  
@@ -169,34 +170,34 @@ def fit_chronos(df_train: pd.DataFrame, df_test: pd.DataFrame, cfg: SimpleNamesp
 
 
 def summarize(err_dict: dict[str, pd.Series], y_true: pd.Series,
-              peak: bool = False, threshold: float = 0.5) -> pd.DataFrame: 
+              peak: bool = False) -> pd.DataFrame: 
     """MAE, RMSE and WAPE of one method per unit and pooled over all units ("all"), for
     each step and both steps pooled ("all").
-    #CLAUDE: With peak=True (binary target, prediction = peak probability) also Accuracy,
-    Precision and Recall of the hard classification "peak if probability >= threshold".
+    
+    If peak=True, target is binary and summary includes Accuracy, Precision and Recall
     Parameters:
         err_dict: {"train": err, "test": err} as returned by the fit_* functions
         y_true: target indexed by (timestamp, item_id), for the WAPE denominator
-        peak: #CLAUDE: add the classification metrics (cfg.transform == "peak")
-        threshold: #CLAUDE: probability from which an hour is classified as a peak
+        peak: equal to cfg.transform == "peak"
     Returns:
         A dataframe with: 
             rows: units + "all"; 
             columns: 
                 step: train,test,all; 
-                metric: MAE,RMSE,WAPE or Accuracy,Precision,Recall if peak;
+                metric: MAE,RMSE,WAPE or MSE,Precision,Recall,f1 if peak;
     """
 
     def metrics(df: pd.DataFrame) -> pd.Series:  
         if peak:
-            pred = (df.err + df.y) >= threshold   # predicted peak hours
+            pred = (df.err + df.y) >= 0.5        # predicted peak hours
             true = df.y == 1                      # actual peak hours
             tp = (pred & true).sum()
             # precision is undefined without predicted peaks, recall without actual peaks -> NaN
             stats = pd.Series({
-                "Accuracy": (pred == true).mean(),
+                "MSE": ((df.err) ** 2).mean(),
                 "Precision": tp / pred.sum() if pred.sum() > 0 else np.nan,
-                "Recall": tp / true.sum() if true.sum() > 0 else np.nan
+                "Recall": tp / true.sum() if true.sum() > 0 else np.nan,
+                "F1": 2 * tp / (pred.sum() + true.sum()) if (pred.sum() + true.sum()) > 0 else np.nan
             })
         
         else:
