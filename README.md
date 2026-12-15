@@ -36,6 +36,7 @@ dc-load-predict/
 │   └── peak_analysis.ipynb           # exploratory analysis of peaks and their forecasts 
 ├── pyproject.toml                    # makes shared/, forecast/ and evaluate/ installable packages
 ├── requirements.txt
+├── LICENSE
 └── README.md
 ```
 
@@ -56,3 +57,7 @@ The editable install (`-e`) makes `shared`, `forecast` and `evaluate` importable
 - [European Data Centre Tracker](https://map.ornaq.ai/)
 - [Meteostat London Weather Centre](https://meteostat.net) at weather station 03779.
 - [Open Meteo Historical forecasts](https://open-meteo.com) at latitude=51.5167, longitude=-0.1167
+
+## License
+
+This project is released under the [MIT License](LICENSE).
